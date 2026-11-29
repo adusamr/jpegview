@@ -157,7 +157,7 @@ This [readme.html](https://htmlpreview.github.io/?https://github.com/adusamr/jpe
 
 # License
 
-JPEGView is licensed under the GNU General Public License v2, see [LICENSE.txt](LICENSE.txt).
+JPEGView is licensed under the GNU General Public License v2 or (at your option) any later version, see [LICENSE.txt](LICENSE.txt) and [COPYING.txt](COPYING.txt). It contains or uses third-party libraries under their own licenses (MIT, BSD, zlib, IJG, libpng, Unlicense, MPL 2.0, MS-PL, GNU LGPL 2.1 and 3), listed with their full license texts in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 # Brief History
 

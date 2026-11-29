@@ -54,6 +54,10 @@ echo + XCopy COPYING.txt ...
 xcopy "%PROJECT_DIR%..\..\COPYING.txt" "%OUT_DIR_FULL_PATH%" /Y /D
 echo ~ ErrorLevel: %ErrorLevel%
 
+echo + XCopy THIRD-PARTY-NOTICES.txt ...
+xcopy "%PROJECT_DIR%..\..\THIRD-PARTY-NOTICES.txt" "%OUT_DIR_FULL_PATH%" /Y /D
+echo ~ ErrorLevel: %ErrorLevel%
+
 
 REM ----------- COPY DLL FILES -----------
 REM qbnu standardized JPEGView's DLL structure which puts DLLs in either the bin (32-bit) or bin64 (64-bit) folders

@@ -41,6 +41,11 @@ Changes:
   stored with 8 bit and would add a rounding step.
 - COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
   installer.
+- THIRD-PARTY-NOTICES.txt lists all third-party libraries JPEGView contains or uses (in JPEGView.exe and as DLLs),
+  with their licenses and full license texts. It is included in the portable package and installed with the
+  program, as LICENSE.txt and COPYING.txt are now (they were optional documentation in the installer). The license
+  sections of the readme files list the libraries instead of the old list of two, and say "version 2 or later" as
+  LICENSE.txt does.
 - CMYK JPEGs and TIFFs with an embedded profile are converted with lcms2 also without display color management
   (relative colorimetric with black point compensation, as CMYK PSDs), instead of with GDI+ color management.
   CMYK JPEGs with a profile are read with TurboJPEG, which is faster than GDI+.

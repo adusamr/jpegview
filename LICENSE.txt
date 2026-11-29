@@ -15,4 +15,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
 GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License 
-along with this program; if not, see <https://www.gnu.org/licenses>.
+along with this program (COPYING.txt); if not, see <https://www.gnu.org/licenses>.
+
+Third-party software
+--------------------
+JPEGView contains or uses third-party libraries, each under its own license
+(MIT, BSD, zlib, IJG, libpng, Unlicense, MPL 2.0, MS-PL, GNU LGPL 2.1 and 3).
+THIRD-PARTY-NOTICES.txt lists them with their full license texts.
