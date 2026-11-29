@@ -376,6 +376,7 @@ The operation failed because not enough memory is available!	Помилка оп
 The parameter DB file '%s' has been created by a newer version of JPEGView!	Файл '%s' з БД параметрів створений більш новою версією JPEGView.
 The transformation can be applied if the image is cropped to the next matching size but this will remove some border pixels.	Перетворення можна виконати, якщо обрізати зображення до найближчого кратного блоку значення. При цьому деяка кількість пікселів з країв зображення буде видалена
 These values will override the values from the INI file located in the program folder of JPEGView!	Ці значення перевизначать установки в INI-файлі в папці з JPEGView.
+This fork is based on	Цей форк базується на
 Threshold	Поріг
 Title:	Назва:
 Toggle between screens (only for multi-monitor systems)	Переключитися між екранами (в мультимоніторних системах)

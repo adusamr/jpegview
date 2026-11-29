@@ -205,6 +205,9 @@
 				<ComponentRef Id="APPLICATIONFOLDER_comp"/>
 				<ComponentRef Id="JPEGViewExe"/>
 				<ComponentRef Id="NavPanel.png"/>
+				<!-- Little CMS: all color management (embedded profiles of every format, CMYK images, display color
+					profile, PreciseDisplayColors), not optional -->
+				<ComponentRef Id="lcmsDLL"/>
 				<!-- license texts, installed with the program -->
 				<ComponentRef Id="LICENSE.txt"/>
 				<ComponentRef Id="COPYING.txt"/>
@@ -235,10 +238,6 @@
 			<Feature Id="FeatureRAW" Title="Camera RAW Files Support (modern cameras)">
 				<ComponentRef Id="rawDLL"/>
 			</Feature>
-			<Feature Id="FeatureLCMS" Title="ICC Profile Support (WebP, JPEG XL, HEIF/HEIC/AVIF)">
-				<ComponentRef Id="lcmsDLL"/>
-			</Feature>
-
 			<Feature Id="FeatureWIC" Title="WIC Support">
 				<ComponentRef Id="WICLoaderDLL"/>
 			</Feature>

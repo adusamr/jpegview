@@ -375,6 +375,7 @@ The operation failed because not enough memory is available!
 The parameter DB file '%s' has been created by a newer version of JPEGView!	
 The transformation can be applied if the image is cropped to the next matching size but this will remove some border pixels.	
 These values will override the values from the INI file located in the program folder of JPEGView!	
+This fork is based on	
 Threshold	
 Title:	
 Toggle between screens (only for multi-monitor systems)	
