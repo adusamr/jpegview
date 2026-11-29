@@ -26,6 +26,8 @@ Changes:
 - The INI setting ForceGDIPlus was removed. GDI+ is only used for color profiles that JPEGView cannot apply itself
   (and as fallback when TurboJPEG or libpng cannot read a file), so the EXIF Adobe RGB marking and the PNG color
   chunks always work.
+- The links to the Microsoft Visual C++ Redistributable (README, HowToInstall, error message) point to Microsoft's
+  page of the latest supported downloads instead of a direct installer link.
 - IntermediateDownsampling (cached half size image for strong downscaling) is now off by default: the first display
   of large images is faster without it. It is never used with PreciseDisplayColors=true, as the half size image is
   stored with 8 bit and would add a rounding step.

@@ -441,8 +441,9 @@ namespace HelpersGUI {
 					if (bExceptionError) {
 						sText += _T("\n");
 						sText += CNLS::GetString(_T("Decoding this format requires the Microsoft Visual C++ Redistributable."));
-						// not bundled with JPEGView (GPL, see extras\third_party\README.md): official download, the same in all languages
-						sText += _T("\nhttps://aka.ms/vs/17/release/vc_redist.x64.exe");
+						// not bundled with JPEGView (GPL, see extras\third_party\README.md): Microsoft's page of the latest supported
+						// downloads, the same in all languages
+						sText += _T("\nhttps://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist");
 					}
 				}
 			}
