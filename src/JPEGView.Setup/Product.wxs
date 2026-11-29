@@ -252,6 +252,7 @@
 			<Feature Id="Docs" Title="Documentation">
 				<ComponentRef Id="CHANGELOG.txt"/>
 				<ComponentRef Id="LICENSE.txt"/>
+				<ComponentRef Id="COPYING.txt"/>
 				<ComponentRef Id="HowToInstall.txt"/>
 				<ComponentRef Id="HowToInstall_ru.txt"/>
 				<ComponentRef Id="readme.html"/>
@@ -609,6 +610,9 @@
 					</Component>
 					<Component Id="LICENSE.txt" Guid="*">
 						<File Id="LICENSE.txt" Name="LICENSE.txt" Source="$(var.JPEGView.TargetDir)LICENSE.txt" />
+					</Component>
+					<Component Id="COPYING.txt" Guid="*">
+						<File Id="COPYING.txt" Name="COPYING.txt" Source="$(var.JPEGView.TargetDir)COPYING.txt" />
 					</Component>
 
 					<Component Id="HowToInstall.txt" Guid="*">

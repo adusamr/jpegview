@@ -8,6 +8,12 @@ New features:
   errors and could cause banding, especially for CMYK and Lab images (wide gamut working space). The image
   adjustments (contrast, brightness, saturation, color balance, auto correction, local density correction, landscape
   mode, unsharp mask) are not available in this mode; Sharpen is. Set PreciseDisplayColors=false to use them.
+Changes:
+- IntermediateDownsampling (cached half size image for strong downscaling) is now off by default: the first display
+  of large images is faster without it. It is never used with PreciseDisplayColors=true, as the half size image is
+  stored with 8 bit and would add a rounding step.
+- COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
+  installer.
 
 [26.11.6] 2026-11-23
 Bugs fixed:
