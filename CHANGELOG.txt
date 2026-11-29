@@ -38,6 +38,13 @@ Changes:
 - The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
   color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
   that already applied a profile were not affected. Set UseEmbeddedColorProfiles in the INI file instead.
+- INI files encoded as UTF-8 are read correctly: the Windows INI functions read them in the ANSI code page (non-ASCII
+  values garbled) and ignore the first section of a file with UTF-8 BOM (all settings lost, e.g. after saving the INI
+  file as "UTF-8 with BOM" in an editor). UTF-16 and ANSI INI files are read as before.
+- Russian files: all of them are now UTF-8 (the INI files, KeyMap.txt.default_ru, KeyMap-README_ru.html and
+  HowToInstall_ru.txt were Windows-1251). The Russian INI files got the color management settings (DisplayColorProfile,
+  PreciseDisplayColors and the current UseEmbeddedColorProfiles description) and the other descriptions they lacked,
+  KeyMap-README_ru.html the missing commands, and strings_ru.txt the missing translations.
 Bugs fixed:
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
@@ -61,6 +68,9 @@ Bugs fixed:
 - Images read with WIC (e.g. JPEG XR) ignored their embedded ICC profile and an Adobe RGB EXIF color space.
 - QOI images in linear color space were converted to sRGB without rounding (too dark by up to 1 of 255).
 - 16 bit PNG images are now rounded to 8 bit instead of taking the high byte (too dark by up to 1 of 255).
+- The Russian INI files had the old name TrimWithoutPromptLosslessJPEG instead of CropWithoutPromptLosslessJPEG, so
+  the setting had no effect.
+- The INI file description of CPUType still said that AVX2 is broken, which was fixed long ago.
 
 [26.11.6] 2026-11-23
 Bugs fixed:

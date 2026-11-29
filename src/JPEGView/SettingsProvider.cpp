@@ -4,6 +4,8 @@
 #include <float.h>
 #include <shlobj.h>
 #include <algorithm>
+#include <string>
+#include <vector>
 
 static const TCHAR* DEFAULT_INI_FILE_NAME = _T("JPEGView.ini");
 static const TCHAR* SECTION_NAME = _T("JPEGView");
@@ -805,17 +807,106 @@ LPCTSTR CSettingsProvider::ReadIniString(LPCTSTR key, LPCTSTR fileName, IniHashM
 	}
 }
 
-void CSettingsProvider::ReadIniFile(LPCTSTR fileName, IniHashMap* keyMap, TCHAR*& pBuffer) {
-	int bufferSize = 1024 * 2;
+static std::wstring TrimIniText(const std::wstring& s) {
+	size_t start = s.find_first_not_of(L" \t\r");
+	if (start == std::wstring::npos) {
+		return std::wstring();
+	}
+	size_t end = s.find_last_not_of(L" \t\r");
+	return s.substr(start, end - start + 1);
+}
 
+// The Windows INI functions read files without UTF-16 BOM as ANSI (system code page), so non-ASCII UTF-8 text is
+// garbled, and they do not find the first section of a file with UTF-8 BOM. So INI files that are UTF-8 (with BOM,
+// or without BOM and valid UTF-8 with non-ASCII characters) are read here, into the format of GetPrivateProfileSection():
+// the lines of the first section with the given name without comments (;) and empty lines, "key=value" with the spaces
+// around key and value removed, each terminated by 0, the last one by two 0. With UTF-8 BOM, all sections with the
+// name are read (later keys override earlier ones), as the Windows functions write to a new section at the end of such
+// files. Returns false for other files (ASCII, ANSI, UTF-16), which are read with the Windows functions as before.
+static bool ReadUTF8IniSection(LPCTSTR fileName, LPCTSTR sectionName, TCHAR*& pBuffer) {
+	HANDLE hFile = ::CreateFile(fileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (hFile == INVALID_HANDLE_VALUE) {
+		return false;
+	}
+	std::vector<char> bytes;
+	bool bRead = false;
+	LARGE_INTEGER fileSize;
+	if (::GetFileSizeEx(hFile, &fileSize) && fileSize.QuadPart > 0 && fileSize.QuadPart < 16 * 1024 * 1024) {
+		bytes.resize((size_t)fileSize.QuadPart);
+		DWORD nRead = 0;
+		bRead = ::ReadFile(hFile, bytes.data(), (DWORD)bytes.size(), &nRead, NULL) && nRead == bytes.size();
+	}
+	::CloseHandle(hFile);
+	if (!bRead) {
+		return false;
+	}
+	const unsigned char* p = (const unsigned char*)bytes.data();
+	int nSize = (int)bytes.size();
+	if (nSize >= 2 && ((p[0] == 0xFF && p[1] == 0xFE) || (p[0] == 0xFE && p[1] == 0xFF))) {
+		return false; // UTF-16
+	}
+	bool bBOM = nSize >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF;
+	int nStart = bBOM ? 3 : 0;
+	if (!bBOM && std::find_if(p, p + nSize, [](unsigned char c) { return c >= 0x80; }) == p + nSize) {
+		return false; // ASCII
+	}
+	std::wstring text;
+	if (nSize > nStart) {
+		int nChars = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data() + nStart, nSize - nStart, NULL, 0);
+		if (nChars <= 0) {
+			return false; // not UTF-8, e.g. ANSI
+		}
+		text.resize(nChars);
+		::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data() + nStart, nSize - nStart, &text[0], nChars);
+	}
+
+	std::wstring section; // the result, lines separated by 0
+	bool bInSection = false, bSectionRead = false;
+	size_t pos = 0;
+	while (pos < text.size()) {
+		size_t end = text.find(L'\n', pos);
+		if (end == std::wstring::npos) {
+			end = text.size();
+		}
+		std::wstring line = TrimIniText(text.substr(pos, end - pos));
+		pos = end + 1;
+		if (!line.empty() && line[0] == L'[') {
+			if (bInSection) {
+				bSectionRead = true;
+			}
+			size_t close = line.find(L']');
+			std::wstring name = TrimIniText(line.substr(1, (close == std::wstring::npos) ? std::wstring::npos : close - 1));
+			bInSection = _wcsicmp(name.c_str(), sectionName) == 0 && (bBOM || !bSectionRead);
+			continue;
+		}
+		if (!bInSection || line.empty() || line[0] == L';') {
+			continue;
+		}
+		size_t equals = line.find(L'=');
+		if (equals != std::wstring::npos) {
+			line = TrimIniText(line.substr(0, equals)) + L"=" + TrimIniText(line.substr(equals + 1));
+		}
+		section += line;
+		section += L'\0';
+	}
+	section += L'\0';
+	pBuffer = new TCHAR[section.size() + 1];
+	memcpy(pBuffer, section.c_str(), (section.size() + 1) * sizeof(TCHAR));
+	return true;
+}
+
+void CSettingsProvider::ReadIniFile(LPCTSTR fileName, IniHashMap* keyMap, TCHAR*& pBuffer) {
 	pBuffer = NULL;
-	int actualSize;
-	do {
-		delete[] pBuffer;
-		bufferSize = bufferSize * 2;
-		pBuffer = new TCHAR[bufferSize];
-		actualSize = ::GetPrivateProfileSection(SECTION_NAME, pBuffer, bufferSize, fileName);
-	} while (actualSize == bufferSize - 2);
+	if (!ReadUTF8IniSection(fileName, SECTION_NAME, pBuffer)) {
+		int bufferSize = 1024 * 2;
+		int actualSize;
+		do {
+			delete[] pBuffer;
+			bufferSize = bufferSize * 2;
+			pBuffer = new TCHAR[bufferSize];
+			actualSize = ::GetPrivateProfileSection(SECTION_NAME, pBuffer, bufferSize, fileName);
+		} while (actualSize == bufferSize - 2);
+	}
 
 	int index = 0;
 	LPTSTR current = pBuffer;
