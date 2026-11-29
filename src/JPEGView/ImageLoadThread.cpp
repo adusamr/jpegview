@@ -1531,12 +1531,13 @@ static BOOL StringEndsWithIgnoreCase(CString& str, CString& end)
 	return find.CompareNoCase(end) == 0;
 }
 
-// The 7z.dll is loaded once per load thread and kept, instead of loading and unloading it for every image of an archive.
+// 7za.dll of 7-Zip Extra (7z format only, without the RAR code of 7z.dll, whose unRAR license is not compatible with the
+// GPL) is loaded once per load thread and kept, instead of loading and unloading it for every image of an archive.
 // The archive itself must still be reopened for each extraction. Throws BitException if the dll can not be loaded.
 static Bit7zLibrary& GetBit7zLibrary() {
 	thread_local std::unique_ptr<Bit7zLibrary> pLib;
 	if (!pLib) {
-		pLib.reset(new Bit7zLibrary{ "7z.dll" });
+		pLib.reset(new Bit7zLibrary{ "7za.dll" });
 	}
 	return *pLib;
 }
@@ -1607,7 +1608,7 @@ Note on "request->FrameIndex":
 		if (use7z) {
 			try {
 				Bit7zLibrary& lib = GetBit7zLibrary();
-				zip7 = new BitArchiveReader(lib, bufFilename, BitFormat::Auto);
+				zip7 = new BitArchiveReader(lib, bufFilename, BitFormat::SevenZip);
 
 				for (const auto& item : *zip7) {
 					if (!item.isDir()) {
@@ -1678,7 +1679,7 @@ Note on "request->FrameIndex":
 					pBuffer = new(std::nothrow) char[nFileSize];
 					//somehow, has to reopen, else extract fails!
 					Bit7zLibrary& lib = GetBit7zLibrary();
-					zip7 = new BitArchiveReader(lib, bufFilename, BitFormat::Auto);
+					zip7 = new BitArchiveReader(lib, bufFilename, BitFormat::SevenZip);
 					zip7->extractTo((byte_t*)pBuffer, nFileSize, z.index);
 					delete zip7;
 					zip7 = NULL;

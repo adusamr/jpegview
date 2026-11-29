@@ -19,6 +19,10 @@ New features:
 - DNG files: the exposure correction of the BaselineExposure tag is applied (as raw converters do by default), from
   -2 to +3 EV, with highlights compressed instead of clipped when brightening.
 Changes:
+- 7z and CB7 archives are read with 7za.dll of 7-Zip Extra instead of 7z.dll. 7z.dll contains the RAR decoder,
+  whose unRAR license is not compatible with the GPL; 7za.dll reads the 7z format only, which is all JPEGView uses it
+  for (ZIP and CBZ archives are read by the built-in ZIP reader). The License.txt of 7-Zip Extra is included as
+  7-Zip-Extra-License.txt.
 - Images with an embedded profile whose tone curve is not the sRGB curve (e.g. Adobe RGB, ProPhoto RGB, linear) are
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
   linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded

@@ -56,20 +56,25 @@ runs:
         Select-String -Path src/JPEGView.Setup/Product.wxs -Pattern "<Product"
 
 
-    - name: Fetch 7z.dll (needed by bit7z for CB7 archives, not in the repo)
+    - name: Fetch 7za.dll of 7-Zip Extra (needed by bit7z for 7z/CB7 archives, not in the repo)
       shell: pwsh
       run: |
+        # 7za.dll reads the 7z format only and has no RAR code (7z.dll has, under the unRAR license, which is not
+        # compatible with the GPL). 7-Zip Extra is licensed under the GNU LGPL, its License.txt is shipped with it.
         $dir = if ("${{ inputs.platform-arch }}" -eq "x64") { "bin64" } else { "bin" }
-        $suffix = if ("${{ inputs.platform-arch }}" -eq "x64") { "-x64" } else { "" }
+        $inner = if ("${{ inputs.platform-arch }}" -eq "x64") { "x64/7za.dll" } else { "7za.dll" }
         $dest = "src/JPEGView/bit7z/$dir"
-        if (-not (Test-Path "$dest/7z.dll")) {
-          New-Item -ItemType Directory -Force -Path $dest, "$env:RUNNER_TEMP/7zip" | Out-Null
-          $installer = "$env:RUNNER_TEMP/7zip/7z2501$suffix.exe"
-          Invoke-WebRequest -Uri "https://www.7-zip.org/a/7z2501$suffix.exe" -OutFile $installer
-          & "C:\Program Files\7-Zip\7z.exe" e $installer 7z.dll "-o$dest" -y
-          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$dest/7z.dll")) { Write-Error "Could not extract 7z.dll"; exit 1 }
+        if (-not (Test-Path "$dest/7za.dll")) {
+          $tmp = "$env:RUNNER_TEMP/7zip-extra"
+          New-Item -ItemType Directory -Force -Path $dest, $tmp | Out-Null
+          $package = "$tmp/7z2501-extra.7z"
+          Invoke-WebRequest -Uri "https://www.7-zip.org/a/7z2501-extra.7z" -OutFile $package
+          & "C:\Program Files\7-Zip\7z.exe" x $package "-o$tmp/x" -y | Out-Null
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$tmp/x/$inner")) { Write-Error "Could not extract $inner"; exit 1 }
+          Copy-Item "$tmp/x/$inner" "$dest/7za.dll"
+          Copy-Item "$tmp/x/License.txt" "$dest/7-Zip-Extra-License.txt"
         }
-        Get-Item "$dest/7z.dll" | Format-List FullName, Length
+        Get-Item "$dest/7za.dll", "$dest/7-Zip-Extra-License.txt" | Format-List FullName, Length
 
     - name: Build Solution
       shell: cmd

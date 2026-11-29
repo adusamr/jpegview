@@ -95,6 +95,8 @@ IF /I "%PLATFORM_ARCHITECTURE%" EQU "64" (
 echo + XCopy %PLATFORM_ARCHITECTURE%-bit DLLs for "%DEP_NAME%" if needed ...
 xcopy "%SRC_DIR%\*.dll" "%OUT_DIR_FULL_PATH%" /Y /D
 echo ~ ErrorLevel: %ErrorLevel%
+REM license files that come with the DLLs (7-Zip-Extra-License.txt, see .github\actions\build-solution\action.yml)
+IF EXIST "%SRC_DIR%\*-License.txt" xcopy "%SRC_DIR%\*-License.txt" "%OUT_DIR_FULL_PATH%" /Y /D
 
 exit /b %ErrorLevel%
 
