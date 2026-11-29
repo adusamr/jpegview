@@ -44,12 +44,13 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 		params.gamm[1] = 12.92;
 		params.output_color = bWideGamut ? 8 /* Rec. 2020 */ : 1 /* sRGB */;
 
-		// DNG files can tell an exposure correction (BaselineExposure tag, in EV), applied by raw converters by default
-		const libraw_dng_levels_t& dngLevels = RawProcessor.imgdata.color.dng_levels;
-		if (RawProcessor.imgdata.idata.dng_version != 0 && (dngLevels.parsedfields & LIBRAW_DNGFM_BASELINEEXPOSURE) != 0 &&
-			fabs(dngLevels.baseline_exposure) >= 0.01f) {
+		// DNG files can tell an exposure correction (BaselineExposure tag, in EV), applied by raw converters by default.
+		// LibRaw sets imgdata.color.dng_levels.baseline_exposure to -999 if the tag is missing (and does not set the
+		// LIBRAW_DNGFM_BASELINEEXPOSURE flag in imgdata.color.dng_levels.parsedfields, only in its per IFD copies).
+		float fBaselineExposure = RawProcessor.imgdata.color.dng_levels.baseline_exposure;
+		if (RawProcessor.imgdata.idata.dng_version != 0 && fBaselineExposure > -100.0f && fabs(fBaselineExposure) >= 0.01f) {
 			params.exp_correc = 1;
-			params.exp_shift = (float)pow(2.0, max(-2.0, min(3.0, (double)dngLevels.baseline_exposure))); // LibRaw: 0.25 to 8
+			params.exp_shift = (float)pow(2.0, max(-2.0, min(3.0, (double)fBaselineExposure))); // LibRaw: 0.25 to 8
 			params.exp_preser = 1.0f; // compresses the highlights instead of clipping them when brightening
 		}
 
