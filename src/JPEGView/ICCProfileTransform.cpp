@@ -1045,6 +1045,14 @@ CDisplayRenderTransform::~CDisplayRenderTransform() {
 	}
 }
 
+// 0..1 to 0..255, rounded and clamped like lcms2 does for 8 bit output (_cmsQuickSaturateByte())
+static inline unsigned char FloatToByte(float fValue) {
+	float f = fValue * 255.0f + 0.5f;
+	if (!(f > 0.0f)) return 0; // also NaN
+	if (f >= 255.0f) return 255;
+	return (unsigned char)(int)f;
+}
+
 void CDisplayRenderTransform::Convert(float* pSource, unsigned char* pTarget, int nPixels) const {
 	if (nPixels <= 0) {
 		return;
@@ -1055,11 +1063,15 @@ void CDisplayRenderTransform::Convert(float* pSource, unsigned char* pTarget, in
 			pSource[i] = (v <= 0.0031308f) ? 12.92f * v : 1.055f * powf(v, 1.0f / 2.4f) - 0.055f;
 		}
 	}
-	cmsDoTransform(m_transform, pSource, pTarget, (cmsUInt32Number)nPixels);
-	// lcms does not write the alpha channel of the output, it has no alpha channel in the input
-	unsigned int* pPixel = (unsigned int*)pTarget;
+	// In place: input and output have the same format, each pixel is read before it is written
+	cmsDoTransform(m_transform, pSource, pSource, (cmsUInt32Number)nPixels);
 	for (int i = 0; i < nPixels; i++) {
-		pPixel[i] |= 0xFF000000;
+		pTarget[0] = FloatToByte(pSource[0]);
+		pTarget[1] = FloatToByte(pSource[1]);
+		pTarget[2] = FloatToByte(pSource[2]);
+		pTarget[3] = 0xFF;
+		pSource += 3;
+		pTarget += 4;
 	}
 }
 
@@ -1074,6 +1086,11 @@ namespace {
 	// Cache of the created transforms (also failed attempts, as empty pointer), cleared when the display changes
 	std::vector<std::pair<ICCProfilePtr, DisplayRenderTransformPtr>> s_renderTransforms;
 	const size_t RENDER_TRANSFORM_CACHE_SIZE = 8;
+
+	// lcms2 context of the render transforms: the default context
+	cmsContext GetRenderContext() {
+		return NULL;
+	}
 
 	bool IsSameProfile(const ICCProfilePtr& profile1, const ICCProfilePtr& profile2) {
 		bool bEmpty1 = profile1 == NULL || profile1->empty();
@@ -1093,10 +1110,11 @@ namespace {
 		cmsHTRANSFORM transform = NULL;
 		bool bEncodeSRGB = false;
 		try {
+			cmsContext context = GetRenderContext();
 			if (profile == NULL || profile->empty()) {
-				hSource = cmsCreate_sRGBProfile();
+				hSource = cmsCreate_sRGBProfileTHR(context);
 			} else {
-				hSource = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
+				hSource = cmsOpenProfileFromMemTHR(context, profile->data(), (cmsUInt32Number)profile->size());
 			}
 			if (hSource != NULL) {
 				// The resampler decodes all pixels with the sRGB tone curve. For matrix/TRC profiles with the sRGB tone curve
@@ -1105,7 +1123,7 @@ namespace {
 				if (GetMatrixShaperToneCurveType(hSource) == 1) {
 					std::vector<unsigned char> linearProfile = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
 					if (!linearProfile.empty()) {
-						hIn = cmsOpenProfileFromMem(linearProfile.data(), (cmsUInt32Number)linearProfile.size());
+						hIn = cmsOpenProfileFromMemTHR(context, linearProfile.data(), (cmsUInt32Number)linearProfile.size());
 					}
 				}
 				if (hIn == NULL) {
@@ -1116,13 +1134,14 @@ namespace {
 					bEncodeSRGB = true;
 				}
 			}
-			hOut = (displayProfile == NULL || displayProfile->empty()) ? cmsCreate_sRGBProfile() :
-				cmsOpenProfileFromMem(displayProfile->data(), (cmsUInt32Number)displayProfile->size());
+			hOut = (displayProfile == NULL || displayProfile->empty()) ? cmsCreate_sRGBProfileTHR(context) :
+				cmsOpenProfileFromMemTHR(context, displayProfile->data(), (cmsUInt32Number)displayProfile->size());
 			if (hIn != NULL && hOut != NULL) {
 				// Same intent and flags as the transforms applied when painting (see CDisplayColorProfile::GetTransform()).
-				// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel
+				// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel.
+				// Float output, Convert() rounds to 8 bit.
 				cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_NOCACHE;
-				transform = cmsCreateTransform(hIn, TYPE_BGR_FLT, hOut, TYPE_BGRA_8, INTENT_RELATIVE_COLORIMETRIC, flags);
+				transform = cmsCreateTransformTHR(context, hIn, TYPE_BGR_FLT, hOut, TYPE_BGR_FLT, INTENT_RELATIVE_COLORIMETRIC, flags);
 			}
 		} catch (...) {
 			transform = NULL;

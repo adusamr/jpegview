@@ -119,7 +119,7 @@ private:
 class CDisplayRenderTransform
 {
 public:
-	// Takes ownership of the lcms2 transform (float BGR input, 8 bit BGRA output).
+	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
 	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB) {}
 	~CDisplayRenderTransform();
