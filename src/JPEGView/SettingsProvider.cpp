@@ -183,7 +183,7 @@ CSettingsProvider::CSettingsProvider(void) {
 	}
 
 
-	m_bIntermediateDownsampling = GetBool(_T("IntermediateDownsampling"), true);
+	m_bIntermediateDownsampling = GetBool(_T("IntermediateDownsampling"), false);
 
 	CString sSingleInstanceMode = GetString(_T("SingleInstance"), _T("PerFolder"));
 	if (sSingleInstanceMode.CompareNoCase(_T("Never")) == 0) {

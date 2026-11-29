@@ -604,7 +604,8 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 
 	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) &&
 		!(eResizeType == NoResize) && (filter>0)) {
-		// For strong downscaling, the cached half size image is used as source (nearly the same result, much faster)
+		// For strong downscaling, the cached half size image can be used as source (IntermediateDownsampling=true:
+		// nearly the same result, faster when resampling the same image again, see GetHalfSizeSource())
 		CSize sourceSize(m_nOrigWidth, m_nOrigHeight);
 		const void* pSourcePixels = m_pOrigPixels;
 		int nSourceChannels = m_nOriginalChannels;
@@ -647,7 +648,10 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 }
 
 const void* CJPEGImage::GetHalfSizeSource(CSize fullTargetSize) {
-	if (!CSettingsProvider::This().IntermediateDownsampling() || m_pOrigPixels == NULL) {
+	CSettingsProvider& sp = CSettingsProvider::This();
+	// Never used with PreciseDisplayColors=true: the half size image is stored with 8 bit, so the displayed pixels
+	// would be rounded to 8 bit twice
+	if (!sp.IntermediateDownsampling() || sp.PreciseDisplayColors() || m_pOrigPixels == NULL) {
 		FreeHalfSizePixels(); // release the memory when switched off
 		return NULL;
 	}

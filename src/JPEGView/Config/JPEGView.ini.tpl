@@ -316,9 +316,12 @@ HighQualityResampling=true
 DownSamplingFilter=Catrom
 
 ; If true, strong downscaling (target size <= 1/4 of the original) uses a cached half size version of the image
-; (created with Catrom) as source. The result is nearly identical but panning/zooming is much faster for large images.
-; Needs additional memory of 1/4 of the (4 channel) image size. Set to false to always resample from the original image.
-IntermediateDownsampling=true
+; (created with Catrom) as source. The result is nearly identical. Zooming, panning and resizing the window are faster
+; for large images once the half size version exists, but the first display of an image is slower, as the half size
+; version must be created first. Needs additional memory of 1/4 of the (4 channel) image size.
+; Not used with PreciseDisplayColors=true: the half size version is stored with 8 bit, which would add a rounding step.
+; false (default): always resample from the original image.
+IntermediateDownsampling=false
 
 ; If true, JPEG images are auto rotated according to EXIF image orientation tag if present.
 AutoRotateEXIF=true
@@ -362,6 +365,7 @@ DisplayColorProfile=auto
 ; The image adjustments are not available in this mode: contrast, brightness (gamma), saturation, color balance
 ; (C-R, M-G, Y-B), auto color/contrast correction, local density correction (lighten shadows, darken highlights),
 ; landscape mode and unsharp mask. Sharpen stays available, it is part of the resampling filter.
+; IntermediateDownsampling is not used in this mode either.
 ; At 100% zoom and while zooming or panning with low quality resampling, images are converted when painted as before.
 ; false: images are converted when they are painted and all image adjustments are available.
 PreciseDisplayColors=true
