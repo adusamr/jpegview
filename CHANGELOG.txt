@@ -45,6 +45,9 @@ Changes:
   HowToInstall_ru.txt were Windows-1251). The Russian INI files got the color management settings (DisplayColorProfile,
   PreciseDisplayColors and the current UseEmbeddedColorProfiles description) and the other descriptions they lacked,
   KeyMap-README_ru.html the missing commands, and strings_ru.txt the missing translations.
+- Ukrainian files: strings_uk.txt got its 66 missing translations, and readme_uk.html the parts of the English readme
+  it lacked (printing, the /ini parameter, changing the image size, the color management FAQ, Windows 10 default apps,
+  current contact, library and translator information).
 Bugs fixed:
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB

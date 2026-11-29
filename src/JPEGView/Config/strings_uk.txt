@@ -49,16 +49,16 @@
 %s images	Зображення %s
 %s images (processed by Window Imaging Component - WIC)	Зображення %s (обробка Window Imaging Component - WIC)
 'My Pictures' folder	папка 'Мої малюнки'
-About JPEGView (32-bit version)...	
-About JPEGView (64-bit version)...	
+About JPEGView (32-bit version)...	Про програму JPEGView (32-розрядна версія)...
+About JPEGView (64-bit version)...	Про програму JPEGView (64-розрядна версія)...
 Acquisition date:	Дата зйомки:
 Actual size of image	Справжній розмір зображення
 Align image to horizontal or vertical line	Вирівнювання зображення по горизонтальній або вертикальній лінії
 Alignment:	Вирівнювання
 All Files	Всі файли
-All existing user settings will be preserved.	
+All existing user settings will be preserved.	Усі наявні параметри користувача буде збережено.
 Alternatively, right-click an image file of the given type in Windows Explorer and select 'Open with... > Choose default program'	Крім того, можна натиснути правою кнопкою миші по графічному файлу потрібного типу у Провіднику Windows і вибрати 'Відкрити за допомогою > Вибрати програму'.
-Altitude (m):	
+Altitude (m):	Висота над рівнем моря (м):
 Amount	Величина
 Application:	Програма:
 Applications	Програми
@@ -73,12 +73,12 @@ Auto zoom mode	Автомасштабування
 Back mouse button	Кнопка миші 'Назад'
 Batch rename/copy of files	Пакетне перейменування/копіювання файлів
 Blend	Змішування
-Book Mode	
+Book Mode	Режим книги
 Bottom	Нижнє
-Box	
+Box	Box
 Brightness	Яскравість
 Browse...	Огляд
-C - R	
+C - R	C - R
 Camera model:	Модель камери:
 Can't rename file	Неможливо перейменувати файл
 Cancel	Скасувати
@@ -86,7 +86,7 @@ Cannot read from parameter DB file '%s'!	Неможливо виконати ч�
 Cannot read parameter DB file '%s' because it is too large!	Неможливо прочитати файл '%s' з БД параметрів: він занадто великий.
 Cannot write to parameter DB file '%s'!	Неможливо виконати запис у файл '%s' з БД параметрів.
 Click and drag the mouse vertically to correct image tilt.	Перетягуйте мишу вертикально, щоб усунути/змінити нахил зображення.
-Clipboard Image	
+Clipboard Image	Зображення з буфера обміну
 Close	Закрити
 Close help text display / Close JPEGView	Закрити довідку/JPEGView
 Color Correction	Корекція кольору
@@ -97,7 +97,7 @@ Conflicting entries in Param DB	Конфлікт записів у БД пара
 Continue rename/copy?	Продовжити перейменування/копіювання?
 Contrast	Контрастність
 Contrast Correction	Корекція контрастності
-Copy file path of the image to clipboard	
+Copy file path of the image to clipboard	Скопіювати шлях до файлу зображення в буфер обміну
 Copy screen to clipboard / Copy processed full size image to clipboard	Скопіювати в буфер обміну екран/оброблене повнорозмірне зображення
 Copying parameter DB to file '%s' failed. Reason: %s	Помилка копіювання БД параметрів у файл '%s'. Причина: %s
 Correct converging lines (perspective correction)	Корекція збіжних ліній (перспективи)
@@ -111,16 +111,16 @@ Darken Highlights	Притемнити світло
 Date	Дата
 Date placeholders use the modification date of the image.	Заповнювачі дати підставляють дату зміни зображення.
 Day / Month / Year (as numbers)	день/місяць/рік (цифрами)
-Decoding this format requires the Microsoft Visual C++ Redistributable.	
+Decoding this format requires the Microsoft Visual C++ Redistributable.	Для декодування цього формату потрібен Microsoft Visual C++ Redistributable.
 Deep Shadows	Глибокі тіні
 Delete	Видалити
 Delete current file on disk permanently	Остаточно видалити поточний файл з диска
 Delete image file	Видалити файл зображення
 Descending	За зменшенням
 Display image (EXIF) information	Відомості про зображення (EXIF)
-Do you really want to delete the current image file on disk?	
+Do you really want to delete the current image file on disk?	Ви справді хочете видалити поточний файл зображення з диска?
 Do you really want to permanently delete the file %filename%?	Ви справді хочете видалити файл %filename%?
-Do you really want to permanently delete this file?	
+Do you really want to permanently delete this file?	Ви справді хочете остаточно видалити цей файл?
 Do you really want to save the following parameters as default to the INI file	Ви справді хочете зберегти ці параметри в INI-файлі як стандартні
 Drag at the left or right border for asymmetric correction.	Перетягуйте мишу до лівого або правого краю для несиметричної корекції.
 EXIF date successfully set on %d images, failed on %d images	Установка EXIF-дати: %d - так, %d - ні
@@ -137,7 +137,7 @@ Error saving file	Помилка збереження файлу
 Error while writing the following registry key	Помилка при записі ключа реєстру
 Error writing file to disk!	Помилка запису файлу на диск.
 Example:	Приклад:
-Exif Date Time:	
+Exif Date Time:	Дата й час EXIF:
 Exposure bias (EV):	Експокорекція (EV):
 Exposure time (s):	Витримка (з):
 Extension	Розширення
@@ -146,10 +146,10 @@ F-Number:	Діафрагма:
 File name	Ім'я файла
 File size	Розмір файла
 File type	Тип файла
-Fill page with crop	
+Fill page with crop	Заповнити сторінку з обрізкою
 Fill with crop	Заповнення з обрізкою
 Fill with crop (no zoom)	Заповнення з обрізкою (без збільшення)
-Filter:	
+Filter:	Фільтр:
 Fit image to screen	Вписати зображення в екран
 Fit to page	За розміром паперу
 Fit to screen	Підгонка під екран
@@ -163,12 +163,13 @@ Goto next image	Перейти до наступного зображення
 Goto previous image	Перейти до попереднього зображення
 Height	Висота
 Hide histogram	Приховати гістограму
-High quality resampling	
-Home page of the original project	
-Home page of this fork	
+High quality resampling	Покращене ресемплювання
+Home page of the original project	Домашня сторінка оригінального проєкту
+Home page of this fork	Домашня сторінка цього форку
 Hour / Minute (as numbers)	Година / Хвилина (цифрами)
 ISO Speed:	Чутливість ISO:
 Image Pixels	Вихідні пікселі
+Image adjustments are not available with PreciseDisplayColors=true	Налаштування зображення недоступні при PreciseDisplayColors=true
 Image files in folder	Графічні файли в папці
 Image height:	Висота:
 Image width and height must be dividable by the JPEG block size (8 or 16) for lossless transformations!	Для перетворення без втрат, ширина і висота зображення повинні бути кратні розміру блока JPEG (8 або 16).
@@ -181,15 +182,15 @@ Increase/decrease contrast	Збільшити/зменшити контраст�
 Increase/decrease darkening of highlights (LDC must be on)	Посилити/послабити притемнення світла (потрібно увімкнути ЛПЯ)
 Increase/decrease lightening of shadows (LDC must be on)	Посилити/послабити висвітлювання тіней (потрібно увімкнути ЛПЯ)
 Increase/decrease sharpness	Збільшити/зменшити різкість
-Insufficient rights to change the privilege (DACL) on the registry entry. Continue?	
+Insufficient rights to change the privilege (DACL) on the registry entry. Continue?	Недостатньо прав для зміни привілеїв (DACL) запису реєстру. Продовжити?
 JPEGView Help	Довідка JPEGView
-JPEGView is a lean, fast and highly configurable viewer/editor for JPEG, BMP, PNG, WEBP, TGA, GIF and TIFF images with a minimal GUI.	
+JPEGView is a lean, fast and highly configurable viewer/editor for JPEG, BMP, PNG, WEBP, TGA, GIF and TIFF images with a minimal GUI.	JPEGView — компактна та швидка програма для перегляду й редагування зображень JPEG, BMP, PNG, WEBP, TGA, GIF і TIFF з широкими можливостями налаштування та мінімалістичним інтерфейсом.
 JPEGView is registered as default viewer for the selected file formats.	Встановіть/зніміть позначки у типів файлів для реєстрації/скасування реєстрації JPEGView як стандартної програми їх перегляду.
 Keep aspect ratio on crop	Дотримання пропорцій при обрізанні
 Keep parameters	Пам'ятати параметри обробки при зміні зображень
 Keep processing parameters between images	Пам'ятати параметри обробки при зміні зображень
 Known keys:	Відомі клавіші:
-Lanczos/Bicubic	
+Lanczos/Bicubic	Lanczos/бікубічний
 Landscape	Альбомна
 Landscape picture enhancement mode	Режим поліпшення зображень
 Last modification date/time	Дата/час зміни
@@ -198,7 +199,7 @@ Left mouse & drag	Перетягування з ЛКМ
 Licensed under the GNU general public license (GPL), see readme file for details	Ліцензія: GNU General Public License (GPL), див. подробиці у файлі
 Lighten Shadows	Висвітлити тіні
 Local density correction	Корекція світла/тіней
-Location:	
+Location:	Місце зйомки:
 Loop folder	Циклічно в папці
 Loop recursively	Циклічно з вкладеними папками
 Loop siblings	Циклічно з папками того ж рівня вкладеності
@@ -206,7 +207,7 @@ Loop through files in current directory and all sibling folders (folders on same
 Loop through files in current directory and all subfolders	Циклічний перегляд файлів у поточній папці та її підпапках
 Loop through files in current folder	Циклічний перегляд файлів у поточній папці
 Lossless JPEG transformations	Перетворення JPEG без втрат
-M - G	
+M - G	M - G
 Magenta-Green	Пурпуровий-Зелений
 Manage 'Open image with' menu...	Налаштування меню 'Відкрити у...'
 Margins:	Поля
@@ -219,11 +220,11 @@ Month / Short form (text)	місяць/коротка форма (текст)
 Mouse wheel	Ролик миші
 Navigation	Навігація
 New	Створити
-New height:	
+New height:	Нова висота:
 New name (>> : file gets copied)	Нове ім'я (>> : файл скопійований)
 New name contains backslash character!	У новому імені міститься зворотна коса риска (\).
-New size:	
-New width:	
+New size:	Новий розмір:
+New width:	Нова ширина:
 Next image	Наступне зображення
 No image loaded!	Не завантажене зображення!
 No user INI file exists yet. Create user INI file from INI file template?	Користувацького INI-файла ще не існує. Створити його з шаблону INI-файла?
@@ -234,9 +235,9 @@ Number (consecutively numbered)	номер (послідовний)
 Number of CPU cores used	Використовується ядер ЦП
 Number of JPEG files in folder: %d	Файлів JPEG в папці: %d
 Number with N digits	номер з N цифрами
-OK	
+OK	OK
 Old name	Старе ім'я
-Open folder containing image and select in Windows Explorer	
+Open folder containing image and select in Windows Explorer	Відкрити папку з файлом і виділити його в Провіднику Windows
 Open new image or slideshow file	Відкрити нове зображення або файл із слайдшоу
 Order files by	Сортування файлів
 Orientation:	Орієнтація
@@ -277,7 +278,7 @@ Rename	Перейменувати
 Rename/copy images to:	Перейменувати/скопіювати зображення у:
 Renaming file failed!	Помилка при перейменуванні файлу.
 Reset	Скинути налаштування
-Resize Image	
+Resize Image	Зміна розміру зображення
 Right	Праве
 Right mouse button: Context menu	Права кнопка миші: контекстне меню
 Roll from bottom	Згортка знизу
@@ -293,7 +294,7 @@ Rotate image and fit to screen	Повернути зображення і впи
 Rotate image by user-defined angle	Повернути на довільний кут
 Rotate the image by dragging with the mouse.	Обертайте зображення, перетягуючи по ньому мишу.
 SIMD mode used	Режим SIMD
-Same as Image	
+Same as Image	Як у зображення
 Saturation	Насиченість
 Save	Зберегти
 Save (%s) / delete (%s) image processing parameters into/from parameter DB	Зберегти (%s) / видалити (%s) параметри обробки зображення в базі даних
@@ -320,8 +321,8 @@ Set JPEGView as default image viewer	Призначити JPEGView станда�
 Set timeout to n/10 sec, respectively n/100 sec (Ctrl+Shift)	Задати інтервал N/10 сек або N/100 сек (Ctrl+Shift)
 Shall existing entries be preserved (Yes) or be overwritten by the imported entries (No)?	Наявні записи слід зберегти (Так), чи перезаписати їх імпортованими (Ні)?
 Sharpen	Різкість
-Sharpen low	
-Sharpen medium	
+Sharpen low	Різкість слабка
+Sharpen medium	Різкість середня
 Shortcut Help	Довідка по клавішах
 Shortcut key:	Швидкий виклик:
 Show filename	Ім'я файла
@@ -344,20 +345,20 @@ Slide from right	Зсув справа
 Slide from top	Зсув зверху
 Slideshow	Слайдшоу
 Slideshow with timeout of 'n' seconds (ESC to stop)	Запустити слайдшоу з інтервалом N сек (ESC - стоп)
-Software:	
+Software:	Програма:
 Sort images by creation date, resp. modification date, resp. file name	Сортування зображень: за датою створення (C), зміни (M), іменем файла (N), випадково (Z)
 Source:	Джерело
 Target folders that do not yet exist are created as needed.	Неіснуючі папки призначення створюються за потребою.
 The directory '%s' does not contain any image files!	В папці '%s' немає підтримуваних графічних файлів.
-The file '%s' could not be copied!	
+The file '%s' could not be copied!	Не вдалося скопіювати файл '%s'!
 The file '%s' could not be read!	Неможливо прочитати файл '%s'.
-The file '%s' could not be renamed!	
+The file '%s' could not be renamed!	Не вдалося перейменувати файл '%s'!
 The file '%s' does not contain a list of file names!	В файлі '%s' немає списку імен файлів.
 The file is read-only!	Цей файл тільки для читання!
 The following file extensions cannot be unregistered because they have been registered in the 'local machine' registry area.	У цих файлових розширень не можна зняти реєстрацію, оскільки в реєстрі вони зареєстровані в гілці 'Local Machine'.
 The following image extensions are protected by the operating system.	Наступні розширення графічних файлів захищені операційною системою.
 The imported param DB contains entries already present in active param DB.	Імпортована БД параметрів містить записи, які вже присутні в активній БД.
-The new size is too large - width or height is larger than 65535 or total number of pixels is too large!	
+The new size is too large - width or height is larger than 65535 or total number of pixels is too large!	Новий розмір завеликий — ширина або висота перевищує 65535 або загальна кількість пікселів завелика!
 The old parameter DB file '%s' could not be renamed during conversion to new format!	Не вдалося перейменувати старий файл '%s' з БД параметрів при перетворенні в новий формат.
 The operation failed because not enough memory is available!	Помилка операції: недостатньо пам'яті.
 The parameter DB file '%s' has been created by a newer version of JPEGView!	Файл '%s' з БД параметрів створений більш новою версією JPEGView.
@@ -366,21 +367,21 @@ These values will override the values from the INI file located in the program f
 Threshold	Поріг
 Title:	Назва:
 Toggle between screens (only for multi-monitor systems)	Переключитися між екранами (в мультимоніторних системах)
-Toggle window always on top mode	
-Toggle window title bar hidden mode	
+Toggle window always on top mode	Увімкнути/вимкнути режим «поверх усіх вікон»
+Toggle window title bar hidden mode	Увімкнути/вимкнути приховування заголовка вікна
 Top	Верхнє
 Transition Effect	Ефект зміни слайдів
 Unregistering not possible	Скасування реєстрації неможливе
 Unsharp mask...	Нерізка маска...
-Update user settings with new settings from settings template file?	
+Update user settings with new settings from settings template file?	Оновити параметри користувача новими параметрами з файлу шаблону?
 Use the 'Default Programs' configuration dialog from the operating system instead.	Використовуйте системне діалогове вікно 'Програми за замовчуванням'.
 Use the mouse to draw a line that shall be horizontal or vertical.	Проведіть мишею лінію, яка повинна стати горизонтальною або вертикальною.
 Warning	Увага
 Width	Ширина
 Window mode	Віконний режим
-Windows 8 (and above) blocks JPEGView from changing the default program for these file extensions.	
+Windows 8 (and above) blocks JPEGView from changing the default program for these file extensions.	Windows 8 (і новіші версії) не дозволяє JPEGView змінювати програму за замовчуванням для цих розширень файлів.
 Writing the resulting JPEG file to disk failed	Помилка запису на диск результуючого файлу JPEG
-Y - B	
+Y - B	Y - B
 Year short form (2 digits)	рік коротко (дві цифри)
 Yellow-Blue	Жовтий-Синій
 Zoom 1:1 (100 %)	Масштаб 1:1 (100%)
@@ -389,12 +390,12 @@ Zoom in/out image	Збільшити/зменшити зображення (ма
 Zoom mode (drag mouse to zoom)	Режим масштабування (перетягуванням миші)
 and image processing (brightness/contrast/sharpen) parameters between images	і обробку (яскравість/контрастність/різкість) між зображеннями
 cm	см
-in	
-new menu entry	
+in	дюйм
+new menu entry	новий пункт меню
 no	ні
 off	викл.
 on	вкл.
-user-defined	
+user-defined	користувацьке
 yes	так
 
 // ::: Popup Menu Strings ::: (unsorted to preserve context) //
@@ -403,7 +404,7 @@ Open image...	Відкрити зображення...
 Open image with	Відкрити зображення у...
 Save processed image...	Зберегти оброблене зображення...
 Reload image	Перезавантажити зображення
-Open containing folder in Explorer	
+Open containing folder in Explorer	Відкрити папку з файлом у Провіднику
 Print image...	Друк зображення...
 Batch rename/copy...	Пакетне перейменування/копіювання...
 Set modification date	Встановити дату зміни
@@ -415,20 +416,20 @@ Use original image	Використовувати оригінальні зоб�
 Use processed image as displayed	Використовувати оброблене зображення, як показано
 Copy to clipboard	Скопіювати в буфер обміну
 Copy original size image	Скопіювати в буфер обміну з початковим розміром
-Copy file path	
+Copy file path	Скопіювати шлях до файлу
 Display order	Порядок виводу (сортування)
 Modification date	Дата зміни
 Creation date	Дата створення
 Play folder as slideshow/movie	Слайдшоу/фільм з файлів у папці
 Waiting time	Інтервал
-1 sec	
-2 sec	
-3 sec	
-4 sec	
-5 sec	
-7 sec	
-10 sec	
-20 sec	
+1 sec	1 секунда
+2 sec	2 секунди
+3 sec	3 секунди
+4 sec	4 секунди
+5 sec	5 секунд
+7 sec	7 секунд
+10 sec	10 секунд
+20 sec	20 секунд
 Transition Speed	Тривалість ефекту
 Very fast	Дуже швидко
 Fast	Швидко
@@ -436,18 +437,18 @@ Normal	Помірно
 Slow	Повільно
 Very slow	Дуже повільно
 Movie	Фільм
-Playback speed	
-5 fps	
-10 fps	
-25 fps	
-30 fps	
-50 fps	
-100 fps	
+Playback speed	Швидкість відтворення
+5 fps	5 кадрів за секунду
+10 fps	10 кадрів за секунду
+25 fps	25 кадрів за секунду
+30 fps	30 кадрів за секунду
+50 fps	50 кадрів за секунду
+100 fps	100 кадрів за секунду
 Transform image	Перетворення зображення
 Rotate +90	Повернути на 90° вправо
 Rotate -90	Повернути на 90° вліво
 Rotate...	Повернути на довільний кут ...
-Change size...	
+Change size...	Змінити розмір...
 Perspective correction...	Корекція перспективи...
 Mirror horizontally	Дзеркально перевернути по горизонталі
 Mirror vertically	Дзеркально перевернути по вертикалі
@@ -458,13 +459,13 @@ Clear parameters from DB	Видалити параметри з бази дан�
 Zoom	Масштабування
 Span all screens	На всі екрани
 Fit window to image	Підгонка вікна по зображенню
-Hide window title bar	
-Set window always on top	
+Hide window title bar	Приховати заголовок вікна
+Set window always on top	Закріпити вікно поверх інших вікон
 Settings/Admin	Налаштування
 Edit global settings...	Змінити загальні параметри...
 Edit user settings...	Змінити параметри користувача...
-Update user settings...	
-Set current parameters as default values...	
+Update user settings...	Оновити параметри користувача...
+Set current parameters as default values...	Зберегти поточні параметри як стандартні...
 Set as default viewer...	Призначити програмою перегляду за замовчуванням...
 Backup parameter DB...	Зробити резервну копію БД з параметрами...
 Restore parameter DB...	Відновити з копії БД з параметрами...
