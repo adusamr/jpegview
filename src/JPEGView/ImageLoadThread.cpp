@@ -144,10 +144,24 @@ static bool UseGDIPlusICM() {
 	return CSettingsProvider::This().UseEmbeddedColorProfiles() && !ICCProfileTransform::KeepEmbeddedColorSpace();
 }
 
-// Gets the embedded ICC profile of a GDI+ bitmap, empty if none
+// Gets the embedded ICC profile of a GDI+ bitmap, empty if none.
+// The property is only asked for if the image has it: asking for a missing property sets the "last status" of the
+// bitmap, which ConvertGDIPlusBitmapToJPEGImage() takes as read error (e.g. all GIFs failed with display color management).
 static std::vector<unsigned char> GetGDIPlusICCProfile(Gdiplus::Bitmap* pBitmap) {
 	std::vector<unsigned char> profile;
-	UINT nSize = (pBitmap == NULL) ? 0 : pBitmap->GetPropertyItemSize(PropertyTagICCProfile);
+	UINT nCount = (pBitmap == NULL) ? 0 : pBitmap->GetPropertyCount();
+	if (nCount == 0) {
+		return profile;
+	}
+	std::vector<PROPID> propertyIds(nCount);
+	if (pBitmap->GetPropertyIdList(nCount, propertyIds.data()) != Gdiplus::Ok) {
+		return profile;
+	}
+	bool bHasProfile = false;
+	for (UINT i = 0; i < nCount; i++) {
+		bHasProfile = bHasProfile || propertyIds[i] == PropertyTagICCProfile;
+	}
+	UINT nSize = bHasProfile ? pBitmap->GetPropertyItemSize(PropertyTagICCProfile) : 0;
 	if (nSize > sizeof(Gdiplus::PropertyItem)) {
 		std::vector<char> buffer(nSize);
 		Gdiplus::PropertyItem* pItem = (Gdiplus::PropertyItem*)buffer.data();

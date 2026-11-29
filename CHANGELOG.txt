@@ -31,6 +31,10 @@ Changes:
   stored with 8 bit and would add a rounding step.
 - COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
   installer.
+Bugs fixed:
+- GIF images, and other images read with GDI+ that have no ICC profile (e.g. TIFF), could not be read when display
+  color management was on ("could not be read"). Asking GDI+ for the missing ICC profile left an error status that
+  was taken as read error. Broken since 26.11.0.
 
 [26.11.6] 2026-11-23
 Bugs fixed:
