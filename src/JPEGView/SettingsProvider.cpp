@@ -665,33 +665,21 @@ void CSettingsProvider::UpdateUserSettings() {
 		return;
 	}
 
-	const int BUFFER_LEN = 16000;
-	TCHAR* buffer = new TCHAR[BUFFER_LEN];
-	if (::GetPrivateProfileString(SECTION_NAME, NULL, _T(""), buffer, BUFFER_LEN, sINIFileName) == BUFFER_LEN - 2) {
-		// buffer was too small, maybe INI file corrupt, do not touch
-		delete[] buffer;
-		return;
+	// the settings of the user INI file are written to a copy of the template, which then replaces the user INI file
+	std::vector<std::pair<CString, CString>> keyValues;
+	for (const CString& key : ReadIniFileKeys(sINIFileName, SECTION_NAME)) {
+		keyValues.push_back(std::make_pair(key, GetString(key, _T(""))));
 	}
 
 	CString newINIFileName = sINIFileName + _T(".new");
-	if (!::CopyFile(GetINITemplateName(), newINIFileName, FALSE)){
-		delete[] buffer;
+	if (!::CopyFile(GetINITemplateName(), newINIFileName, FALSE)) {
+		return;
+	}
+	if (!WriteIniFileStrings(newINIFileName, SECTION_NAME, keyValues)) {
+		::DeleteFile(newINIFileName);
 		return;
 	}
 
-	TCHAR* currentKey = buffer;
-	while (*currentKey != 0) {
-		CString value = GetString(currentKey, _T(""));
-		if (!::WritePrivateProfileString(SECTION_NAME, currentKey, value, newINIFileName)) {
-			delete[] buffer;
-			return;
-		}
-		// go to next key
-		while (*currentKey != 0) currentKey++;
-		currentKey++;
-	}
-
-	delete[] buffer;
 	if (::MoveFile(sINIFileName, sINIFileName + _T(".old"))) {
 		::MoveFile(newINIFileName, sINIFileName);
 	}
@@ -807,106 +795,349 @@ LPCTSTR CSettingsProvider::ReadIniString(LPCTSTR key, LPCTSTR fileName, IniHashM
 	}
 }
 
-static std::wstring TrimIniText(const std::wstring& s) {
-	size_t start = s.find_first_not_of(L" \t\r");
-	if (start == std::wstring::npos) {
-		return std::wstring();
+// INI files are read and written here instead of with the Windows INI functions: these read files without UTF-16 BOM in
+// the ANSI code page, so UTF-8 text is garbled, ignore the first section of a file with UTF-8 BOM, and write non-ASCII
+// characters that the ANSI code page does not have as '?'.
+// Reading: UTF-16 files (with BOM) and UTF-8 files (with BOM, or valid UTF-8 without) are decoded as such, other files
+// in the ANSI code page, as before. All sections with the given name are used, a key defined more than once has its last
+// value. Comment lines (;) and empty lines are skipped, the spaces around key and value are removed.
+// Writing: a key is changed where its (last) definition is, a new key is added at the end of the first section with
+// the name, a new section at the end of the file. UTF-16 and UTF-8 files keep their encoding (and BOM), ANSI files and
+// new files are written as UTF-8 without BOM.
+namespace {
+	enum EIniEncoding { INI_UTF8, INI_UTF8_BOM, INI_UTF16LE, INI_UTF16BE };
+
+	std::wstring TrimIniText(const std::wstring& s) {
+		size_t start = s.find_first_not_of(L" \t\r");
+		if (start == std::wstring::npos) {
+			return std::wstring();
+		}
+		size_t end = s.find_last_not_of(L" \t\r");
+		return s.substr(start, end - start + 1);
 	}
-	size_t end = s.find_last_not_of(L" \t\r");
-	return s.substr(start, end - start + 1);
+
+	std::wstring DecodeMultiByte(UINT codePage, const char* bytes, int size, DWORD flags) {
+		if (size <= 0) {
+			return std::wstring();
+		}
+		int nChars = ::MultiByteToWideChar(codePage, flags, bytes, size, NULL, 0);
+		if (nChars <= 0) {
+			return std::wstring();
+		}
+		std::wstring text(nChars, L'\0');
+		::MultiByteToWideChar(codePage, flags, bytes, size, &text[0], nChars);
+		return text;
+	}
+
+	// Reads the INI file as text. Returns false if it does not exist or cannot be read.
+	bool ReadIniText(LPCTSTR fileName, std::wstring& text, EIniEncoding& encoding) {
+		text.clear();
+		encoding = INI_UTF8;
+		HANDLE hFile = ::CreateFile(fileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+			OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (hFile == INVALID_HANDLE_VALUE) {
+			return false;
+		}
+		std::vector<char> bytes;
+		bool bRead = false;
+		LARGE_INTEGER fileSize;
+		if (::GetFileSizeEx(hFile, &fileSize) && fileSize.QuadPart >= 0 && fileSize.QuadPart < 16 * 1024 * 1024) {
+			bytes.resize((size_t)fileSize.QuadPart);
+			DWORD nRead = 0;
+			bRead = bytes.empty() || (::ReadFile(hFile, bytes.data(), (DWORD)bytes.size(), &nRead, NULL) && nRead == bytes.size());
+		}
+		::CloseHandle(hFile);
+		if (!bRead) {
+			return false;
+		}
+		const unsigned char* p = (const unsigned char*)bytes.data();
+		int nSize = (int)bytes.size();
+		if (nSize >= 2 && p[0] == 0xFF && p[1] == 0xFE) {
+			encoding = INI_UTF16LE;
+			text.assign((const wchar_t*)(p + 2), (nSize - 2) / 2);
+		} else if (nSize >= 2 && p[0] == 0xFE && p[1] == 0xFF) {
+			encoding = INI_UTF16BE;
+			for (int i = 2; i + 1 < nSize; i += 2) {
+				text += (wchar_t)((p[i] << 8) | p[i + 1]);
+			}
+		} else if (nSize >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF) {
+			encoding = INI_UTF8_BOM;
+			text = DecodeMultiByte(CP_UTF8, bytes.data() + 3, nSize - 3, 0);
+		} else {
+			text = DecodeMultiByte(CP_UTF8, bytes.data(), nSize, MB_ERR_INVALID_CHARS);
+			if (text.empty() && nSize > 0) {
+				text = DecodeMultiByte(CP_ACP, bytes.data(), nSize, 0); // not UTF-8: ANSI, written back as UTF-8
+			}
+		}
+		return true;
+	}
+
+	bool WriteIniText(LPCTSTR fileName, const std::wstring& text, EIniEncoding encoding) {
+		std::vector<char> bytes;
+		if (encoding == INI_UTF16LE || encoding == INI_UTF16BE) {
+			bool bBigEndian = encoding == INI_UTF16BE;
+			bytes.push_back(bBigEndian ? (char)0xFE : (char)0xFF);
+			bytes.push_back(bBigEndian ? (char)0xFF : (char)0xFE);
+			for (wchar_t c : text) {
+				char lo = (char)(c & 0xFF), hi = (char)(c >> 8);
+				bytes.push_back(bBigEndian ? hi : lo);
+				bytes.push_back(bBigEndian ? lo : hi);
+			}
+		} else {
+			if (encoding == INI_UTF8_BOM) {
+				bytes.push_back((char)0xEF); bytes.push_back((char)0xBB); bytes.push_back((char)0xBF);
+			}
+			if (!text.empty()) {
+				int nBytes = ::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), NULL, 0, NULL, NULL);
+				if (nBytes <= 0) {
+					return false;
+				}
+				size_t nStart = bytes.size();
+				bytes.resize(nStart + nBytes);
+				::WideCharToMultiByte(CP_UTF8, 0, text.c_str(), (int)text.size(), bytes.data() + nStart, nBytes, NULL, NULL);
+			}
+		}
+		// written to a temporary file first, so that the INI file is not lost if writing fails
+		CString sTempName = CString(fileName) + _T(".tmp");
+		HANDLE hFile = ::CreateFile(sTempName, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (hFile == INVALID_HANDLE_VALUE) {
+			return false;
+		}
+		DWORD nWritten = 0;
+		bool bWritten = bytes.empty() || (::WriteFile(hFile, bytes.data(), (DWORD)bytes.size(), &nWritten, NULL) && nWritten == bytes.size());
+		::CloseHandle(hFile);
+		if (!bWritten || !::MoveFileEx(sTempName, fileName, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+			::DeleteFile(sTempName);
+			return false;
+		}
+		return true;
+	}
+
+	// The lines of the text without line end characters; bCRLF tells if the text uses CR LF (also for an empty text)
+	std::vector<std::wstring> SplitIniLines(const std::wstring& text, bool& bCRLF) {
+		bCRLF = text.find(L'\n') == std::wstring::npos || text.find(L"\r\n") != std::wstring::npos;
+		std::vector<std::wstring> lines;
+		size_t pos = 0;
+		while (pos <= text.size()) {
+			size_t end = text.find(L'\n', pos);
+			if (end == std::wstring::npos) {
+				end = text.size();
+			}
+			std::wstring line = text.substr(pos, end - pos);
+			if (!line.empty() && line.back() == L'\r') {
+				line.pop_back();
+			}
+			lines.push_back(line);
+			pos = end + 1;
+		}
+		return lines; // a text ending with a line end has an empty last line
+	}
+
+	// True if the line is a section header, its name is returned
+	bool GetIniSectionName(const std::wstring& line, std::wstring& name) {
+		std::wstring trimmed = TrimIniText(line);
+		if (trimmed.empty() || trimmed[0] != L'[') {
+			return false;
+		}
+		size_t close = trimmed.find(L']');
+		name = TrimIniText(trimmed.substr(1, (close == std::wstring::npos) ? std::wstring::npos : close - 1));
+		return true;
+	}
+
+	// True if the line is a key=value line, its trimmed key (and value) are returned
+	bool GetIniKey(const std::wstring& line, std::wstring& key, std::wstring* pValue = NULL) {
+		std::wstring trimmed = TrimIniText(line);
+		size_t equals = trimmed.find(L'=');
+		if (trimmed.empty() || trimmed[0] == L';' || trimmed[0] == L'[' || equals == std::wstring::npos) {
+			return false;
+		}
+		key = TrimIniText(trimmed.substr(0, equals));
+		if (pValue != NULL) {
+			*pValue = TrimIniText(trimmed.substr(equals + 1));
+		}
+		return true;
+	}
+
+	// For each line: true if it is in a section with the given name (section headers themselves are not)
+	std::vector<bool> GetIniSectionMembership(const std::vector<std::wstring>& lines, LPCTSTR sectionName) {
+		std::vector<bool> inSection(lines.size(), false);
+		bool bIn = false;
+		for (size_t i = 0; i < lines.size(); i++) {
+			std::wstring name;
+			if (GetIniSectionName(lines[i], name)) {
+				bIn = _wcsicmp(name.c_str(), sectionName) == 0;
+			} else {
+				inSection[i] = bIn;
+			}
+		}
+		return inSection;
+	}
+
+	struct IniChange {
+		CString key;
+		CString value;
+		bool bDelete;
+	};
+
+	bool ChangeIniFile(LPCTSTR fileName, LPCTSTR sectionName, const std::vector<IniChange>& changes) {
+		std::wstring text;
+		EIniEncoding encoding;
+		ReadIniText(fileName, text, encoding); // a missing file is created
+		bool bCRLF;
+		std::vector<std::wstring> lines = SplitIniLines(text, bCRLF);
+		bool bChanged = false;
+		for (const IniChange& change : changes) {
+			std::vector<bool> inSection = GetIniSectionMembership(lines, sectionName);
+			std::vector<size_t> keyLines;
+			for (size_t i = 0; i < lines.size(); i++) {
+				std::wstring key;
+				if (inSection[i] && GetIniKey(lines[i], key) && _wcsicmp(key.c_str(), change.key) == 0) {
+					keyLines.push_back(i);
+				}
+			}
+			std::wstring newLine = std::wstring((LPCTSTR)change.key) + L"=" + std::wstring((LPCTSTR)change.value);
+			if (change.bDelete) {
+				for (size_t n = keyLines.size(); n > 0; n--) {
+					lines.erase(lines.begin() + keyLines[n - 1]);
+					bChanged = true;
+				}
+			} else if (!keyLines.empty()) {
+				if (lines[keyLines.back()] != newLine) {
+					lines[keyLines.back()] = newLine;
+					bChanged = true;
+				}
+			} else {
+				bChanged = true;
+				size_t header = lines.size();
+				for (size_t i = 0; i < lines.size(); i++) {
+					std::wstring name;
+					if (GetIniSectionName(lines[i], name) && _wcsicmp(name.c_str(), sectionName) == 0) {
+						header = i;
+						break;
+					}
+				}
+				if (header == lines.size()) {
+					// new section at the end, separated by an empty line
+					while (!lines.empty() && TrimIniText(lines.back()).empty()) {
+						lines.pop_back();
+					}
+					if (!lines.empty()) {
+						lines.push_back(std::wstring());
+					}
+					lines.push_back(L"[" + std::wstring(sectionName) + L"]");
+					lines.push_back(newLine);
+					lines.push_back(std::wstring());
+				} else {
+					// after the last line of the section that is not empty
+					size_t insertAt = header + 1;
+					for (size_t i = header + 1; i < lines.size() && inSection[i]; i++) {
+						if (!TrimIniText(lines[i]).empty()) {
+							insertAt = i + 1;
+						}
+					}
+					lines.insert(lines.begin() + insertAt, newLine);
+				}
+			}
+		}
+		if (!bChanged) {
+			return true;
+		}
+		std::wstring result;
+		for (size_t i = 0; i < lines.size(); i++) {
+			if (i > 0) {
+				result += bCRLF ? L"\r\n" : L"\n";
+			}
+			result += lines[i];
+		}
+		if (!result.empty() && result.back() != L'\n') {
+			result += bCRLF ? L"\r\n" : L"\n";
+		}
+		return WriteIniText(fileName, result, encoding);
+	}
 }
 
-// The Windows INI functions read files without UTF-16 BOM as ANSI (system code page), so non-ASCII UTF-8 text is
-// garbled, and they do not find the first section of a file with UTF-8 BOM. So INI files that are UTF-8 (with BOM,
-// or without BOM and valid UTF-8 with non-ASCII characters) are read here, into the format of GetPrivateProfileSection():
-// the lines of the first section with the given name without comments (;) and empty lines, "key=value" with the spaces
-// around key and value removed, each terminated by 0, the last one by two 0. With UTF-8 BOM, all sections with the
-// name are read (later keys override earlier ones), as the Windows functions write to a new section at the end of such
-// files. Returns false for other files (ASCII, ANSI, UTF-16), which are read with the Windows functions as before.
-static bool ReadUTF8IniSection(LPCTSTR fileName, LPCTSTR sectionName, TCHAR*& pBuffer) {
-	HANDLE hFile = ::CreateFile(fileName, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-	if (hFile == INVALID_HANDLE_VALUE) {
-		return false;
-	}
-	std::vector<char> bytes;
-	bool bRead = false;
-	LARGE_INTEGER fileSize;
-	if (::GetFileSizeEx(hFile, &fileSize) && fileSize.QuadPart > 0 && fileSize.QuadPart < 16 * 1024 * 1024) {
-		bytes.resize((size_t)fileSize.QuadPart);
-		DWORD nRead = 0;
-		bRead = ::ReadFile(hFile, bytes.data(), (DWORD)bytes.size(), &nRead, NULL) && nRead == bytes.size();
-	}
-	::CloseHandle(hFile);
-	if (!bRead) {
-		return false;
-	}
-	const unsigned char* p = (const unsigned char*)bytes.data();
-	int nSize = (int)bytes.size();
-	if (nSize >= 2 && ((p[0] == 0xFF && p[1] == 0xFE) || (p[0] == 0xFE && p[1] == 0xFF))) {
-		return false; // UTF-16
-	}
-	bool bBOM = nSize >= 3 && p[0] == 0xEF && p[1] == 0xBB && p[2] == 0xBF;
-	int nStart = bBOM ? 3 : 0;
-	if (!bBOM && std::find_if(p, p + nSize, [](unsigned char c) { return c >= 0x80; }) == p + nSize) {
-		return false; // ASCII
-	}
+CString CSettingsProvider::ReadIniFileString(LPCTSTR fileName, LPCTSTR sectionName, LPCTSTR key, LPCTSTR sDefault) {
 	std::wstring text;
-	if (nSize > nStart) {
-		int nChars = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data() + nStart, nSize - nStart, NULL, 0);
-		if (nChars <= 0) {
-			return false; // not UTF-8, e.g. ANSI
-		}
-		text.resize(nChars);
-		::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data() + nStart, nSize - nStart, &text[0], nChars);
-	}
-
-	std::wstring section; // the result, lines separated by 0
-	bool bInSection = false, bSectionRead = false;
-	size_t pos = 0;
-	while (pos < text.size()) {
-		size_t end = text.find(L'\n', pos);
-		if (end == std::wstring::npos) {
-			end = text.size();
-		}
-		std::wstring line = TrimIniText(text.substr(pos, end - pos));
-		pos = end + 1;
-		if (!line.empty() && line[0] == L'[') {
-			if (bInSection) {
-				bSectionRead = true;
+	EIniEncoding encoding;
+	CString sValue = sDefault;
+	if (ReadIniText(fileName, text, encoding)) {
+		bool bCRLF;
+		std::vector<std::wstring> lines = SplitIniLines(text, bCRLF);
+		std::vector<bool> inSection = GetIniSectionMembership(lines, sectionName);
+		for (size_t i = 0; i < lines.size(); i++) {
+			std::wstring lineKey, lineValue;
+			if (inSection[i] && GetIniKey(lines[i], lineKey, &lineValue) && _wcsicmp(lineKey.c_str(), key) == 0) {
+				sValue = lineValue.c_str();
 			}
-			size_t close = line.find(L']');
-			std::wstring name = TrimIniText(line.substr(1, (close == std::wstring::npos) ? std::wstring::npos : close - 1));
-			bInSection = _wcsicmp(name.c_str(), sectionName) == 0 && (bBOM || !bSectionRead);
-			continue;
 		}
-		if (!bInSection || line.empty() || line[0] == L';') {
-			continue;
+	}
+	return sValue;
+}
+
+std::vector<CString> CSettingsProvider::ReadIniFileKeys(LPCTSTR fileName, LPCTSTR sectionName) {
+	std::vector<CString> keys;
+	std::wstring text;
+	EIniEncoding encoding;
+	if (ReadIniText(fileName, text, encoding)) {
+		bool bCRLF;
+		std::vector<std::wstring> lines = SplitIniLines(text, bCRLF);
+		std::vector<bool> inSection = GetIniSectionMembership(lines, sectionName);
+		for (size_t i = 0; i < lines.size(); i++) {
+			std::wstring key;
+			if (inSection[i] && GetIniKey(lines[i], key) && !key.empty() &&
+				std::find_if(keys.begin(), keys.end(), [&](const CString& k) { return k.CompareNoCase(key.c_str()) == 0; }) == keys.end()) {
+				keys.push_back(key.c_str());
+			}
 		}
-		size_t equals = line.find(L'=');
-		if (equals != std::wstring::npos) {
-			line = TrimIniText(line.substr(0, equals)) + L"=" + TrimIniText(line.substr(equals + 1));
+	}
+	return keys;
+}
+
+bool CSettingsProvider::WriteIniFileString(LPCTSTR fileName, LPCTSTR sectionName, LPCTSTR key, LPCTSTR value) {
+	std::vector<IniChange> changes(1);
+	changes[0].key = key;
+	changes[0].value = (value == NULL) ? _T("") : value;
+	changes[0].bDelete = value == NULL;
+	return ChangeIniFile(fileName, sectionName, changes);
+}
+
+bool CSettingsProvider::WriteIniFileStrings(LPCTSTR fileName, LPCTSTR sectionName, const std::vector<std::pair<CString, CString>>& keyValues) {
+	std::vector<IniChange> changes;
+	for (const std::pair<CString, CString>& keyValue : keyValues) {
+		IniChange change;
+		change.key = keyValue.first;
+		change.value = keyValue.second;
+		change.bDelete = false;
+		changes.push_back(change);
+	}
+	return ChangeIniFile(fileName, sectionName, changes);
+}
+
+void CSettingsProvider::ReadIniFile(LPCTSTR fileName, IniHashMap* keyMap, TCHAR*& pBuffer) {
+	// the lines of the section in the format of GetPrivateProfileSection(): "key=value", each terminated by 0, the last one by two 0
+	std::wstring section;
+	std::wstring text;
+	EIniEncoding encoding;
+	if (ReadIniText(fileName, text, encoding)) {
+		bool bCRLF;
+		std::vector<std::wstring> lines = SplitIniLines(text, bCRLF);
+		std::vector<bool> inSection = GetIniSectionMembership(lines, SECTION_NAME);
+		for (size_t i = 0; i < lines.size(); i++) {
+			std::wstring line = TrimIniText(lines[i]);
+			if (!inSection[i] || line.empty() || line[0] == L';') {
+				continue;
+			}
+			std::wstring key, value;
+			if (GetIniKey(line, key, &value)) {
+				line = key + L"=" + value;
+			}
+			section += line;
+			section += L'\0';
 		}
-		section += line;
-		section += L'\0';
 	}
 	section += L'\0';
 	pBuffer = new TCHAR[section.size() + 1];
 	memcpy(pBuffer, section.c_str(), (section.size() + 1) * sizeof(TCHAR));
-	return true;
-}
-
-void CSettingsProvider::ReadIniFile(LPCTSTR fileName, IniHashMap* keyMap, TCHAR*& pBuffer) {
-	pBuffer = NULL;
-	if (!ReadUTF8IniSection(fileName, SECTION_NAME, pBuffer)) {
-		int bufferSize = 1024 * 2;
-		int actualSize;
-		do {
-			delete[] pBuffer;
-			bufferSize = bufferSize * 2;
-			pBuffer = new TCHAR[bufferSize];
-			actualSize = ::GetPrivateProfileSection(SECTION_NAME, pBuffer, bufferSize, fileName);
-		} while (actualSize == bufferSize - 2);
-	}
 
 	int index = 0;
 	LPTSTR current = pBuffer;
@@ -1055,13 +1286,10 @@ LPCTSTR CSettingsProvider::GetAutoZoomModeString(Helpers::EAutoZoomMode autoZoom
 }
 
 void CSettingsProvider::WriteString(LPCTSTR sKey, LPCTSTR sString) {
-	TCHAR sValueOld[1024];
-	sValueOld[1023] = 0;
-	::GetPrivateProfileString(SECTION_NAME, sKey, _T(""), sValueOld, 1023, m_sIniNameUser);
-
-	if ((sValueOld[0] == 0) || (lstrcmp(sValueOld,sString) != 0)) {
-		::WritePrivateProfileString(SECTION_NAME, sKey, sString, m_sIniNameUser);
-		}
+	CString sValueOld = ReadIniFileString(m_sIniNameUser, SECTION_NAME, sKey, _T(""));
+	if (sValueOld.IsEmpty() || sValueOld != sString) {
+		WriteIniFileString(m_sIniNameUser, SECTION_NAME, sKey, sString);
+	}
 }
 
 void CSettingsProvider::WriteDouble(LPCTSTR sKey, double dValue) {

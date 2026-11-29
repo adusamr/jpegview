@@ -235,10 +235,12 @@ static const GUID JV_GUID_WICPixelFormat32bppCMYK = { 0x6fddc324, 0x4e03, 0x4bfe
 static const GUID JV_GUID_WICPixelFormat64bppCMYK = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x1f } };
 
 // Reads a frame of a CMYK image (TIFF) with WIC, as GDI+ only delivers RGB, and converts it with the embedded CMYK profile
-// to the wide gamut working space (see ICCProfileTransform::CreateWideGamutTransform()).
+// with lcms2: to the wide gamut working space if the embedded color space is kept (bWideGamut is then set to true, see
+// ICCProfileTransform::CreateWideGamutTransform()), else to sRGB.
 // Returns NULL if the image is not 8 or 16 bit CMYK without alpha or cannot be read - then GDI+ converts it to sRGB as before.
-static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, const std::vector<unsigned char>& profile, bool& isOutOfMemory) {
+static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, const std::vector<unsigned char>& profile, bool& isOutOfMemory, bool& bWideGamut) {
 	isOutOfMemory = false;
+	bWideGamut = false;
 	CJPEGImage* pImage = NULL;
 	void* transform = NULL;
 	unsigned char* pCMYK = NULL;
@@ -280,6 +282,10 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 			return NULL;
 		}
 		transform = ICCProfileTransform::CreateWideGamutTransform(profile.data(), (unsigned int)profile.size(), ICCProfileTransform::FORMAT_CMYK);
+		bWideGamut = transform != NULL;
+		if (transform == NULL) {
+			transform = ICCProfileTransform::CreateCMYKToSRGBTransform(profile.data(), (unsigned int)profile.size(), ICCProfileTransform::FORMAT_CMYK);
+		}
 		if (transform == NULL) {
 			return NULL;
 		}
@@ -765,24 +771,33 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 			// With UseEmbeddedColorProfiles=true, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
 			// decoder can be used: either the profile is kept with the image and applied when painting (display color
 			// management), or the decoded pixels are converted to sRGB with lcms2 by TurboJpeg::ReadImage(). Gray profiles are handled as
-			// RGB profiles (see ICCProfileTransform::CreateTransform()). Only images with other profiles (CMYK without display color
-			// management), or if lcms2 is not available, are read with GDI+ color management.
+			// RGB profiles (see ICCProfileTransform::CreateTransform()). CMYK images are converted with their profile by lcms2 too.
+			// Only images with other profiles, or if lcms2 is not available, are read with GDI+ color management.
 			bool bKeepColorSpace = ICCProfileTransform::KeepEmbeddedColorSpace();
 			bool bProfileHandled = true;
-			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space, see below
+			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space or to sRGB, see below
+			bool bCMYKWideGamut = false;
 			if (CSettingsProvider::This().UseEmbeddedColorProfiles()) {
 				std::vector<unsigned char> iccProfile = GetJPEGICCProfile(pBuffer, nFileSize);
 				unsigned int nProfileSize = (unsigned int)iccProfile.size();
 				if (iccProfile.empty()) {
 					// no profile: sRGB
 				} else if (!ICCProfileTransform::IsRGBProfile(iccProfile.data(), nProfileSize)) {
-					// CMYK images are converted to a wide gamut RGB working space that is kept with the image, as converting
-					// them to sRGB would clip colors outside of sRGB. Not possible with GDI+, the image is read with TurboJPEG.
-					if (bKeepColorSpace && ICCProfileTransform::IsCMYKProfile(iccProfile.data(), nProfileSize)) {
-						pTransformCMYK = ICCProfileTransform::CreateWideGamutTransform(iccProfile.data(), nProfileSize,
-							HasJPEGAdobeMarker(pBuffer, nFileSize) ? ICCProfileTransform::FORMAT_CMYK_INVERTED : ICCProfileTransform::FORMAT_CMYK);
+					// CMYK images are read with TurboJPEG and converted with lcms2 (relative colorimetric with black point
+					// compensation, as CMYK PSDs and TIFFs): with display color management to a wide gamut RGB working space that is
+					// kept with the image, as converting them to sRGB would clip colors outside of sRGB, else to sRGB.
+					if (ICCProfileTransform::IsCMYKProfile(iccProfile.data(), nProfileSize)) {
+						ICCProfileTransform::PixelFormat eFormat = HasJPEGAdobeMarker(pBuffer, nFileSize) ?
+							ICCProfileTransform::FORMAT_CMYK_INVERTED : ICCProfileTransform::FORMAT_CMYK;
+						if (bKeepColorSpace) {
+							pTransformCMYK = ICCProfileTransform::CreateWideGamutTransform(iccProfile.data(), nProfileSize, eFormat);
+							bCMYKWideGamut = pTransformCMYK != NULL;
+						}
+						if (pTransformCMYK == NULL) {
+							pTransformCMYK = ICCProfileTransform::CreateCMYKToSRGBTransform(iccProfile.data(), nProfileSize, eFormat);
+						}
 					}
-					bProfileHandled = pTransformCMYK != NULL; // else: CMYK or Lab profile, or lcms2 not available
+					bProfileHandled = pTransformCMYK != NULL; // else: Lab profile, unusable CMYK profile, or lcms2 not available
 				} else if (bKeepColorSpace) {
 					ICCProfileTransform::CaptureProfile(iccProfile.data(), nProfileSize); // not captured if sRGB
 				} else if (!ICCProfileTransform::IsSRGBProfile(iccProfile.data(), nProfileSize)) {
@@ -824,7 +839,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						Helpers::CalculateJPEGFileHash(pBuffer, nFileSize), IF_JPEG, false, 0, 1, 0);
 					request->Image->SetJPEGComment(Helpers::GetJPEGComment(pBuffer, nFileSize));
 					request->Image->SetJPEGChromoSampling(eChromoSubSampling);
-					ICCProfileTransform::CaptureWideGamutProfile();
+					if (bCMYKWideGamut) {
+						ICCProfileTransform::CaptureWideGamutProfile();
+					}
 				} else if (bOutOfMemory) {
 					request->OutOfMemory = true;
 				} else {
@@ -1360,22 +1377,26 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 	} else {
 		DeleteCachedGDIBitmap();
 		m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, UseGDIPlusICM());
-		if (CSettingsProvider::This().UseEmbeddedColorProfiles() && !UseGDIPlusICM()) {
-			// The embedded profile is kept with the image, but only RGB profiles can be applied when painting.
-			// CMYK TIFFs are read with WIC and converted to a wide gamut RGB working space that is kept with the image.
-			// Let GDI+ convert images with other profiles to sRGB as before (gray profiles are handled as RGB profiles).
+		if (CSettingsProvider::This().UseEmbeddedColorProfiles()) {
+			// CMYK TIFFs are read with WIC and converted with their profile by lcms2, as CMYK JPEGs and PSDs: to a wide gamut
+			// RGB working space that is kept with the image (display color management), else to sRGB.
 			std::vector<unsigned char> profile = GetGDIPlusICCProfile(pBitmap);
-			if (!profile.empty() && !ICCProfileTransform::IsRGBProfile(profile.data(), (unsigned int)profile.size())) {
-				if (GetBitmapFormat(pBitmap) == IF_TIFF && ICCProfileTransform::IsCMYKProfile(profile.data(), (unsigned int)profile.size())) {
-					bool isOutOfMemory = false;
-					CJPEGImage* pImage = ReadCMYKImageWithWIC(sFileName, request->FrameIndex, profile, isOutOfMemory);
-					if (pImage != NULL) {
-						DeleteCachedGDIBitmap(); // the cached bitmap must not be used for the next frame, it was read without color management
-						request->Image = pImage;
+			bool bRGBProfile = profile.empty() || ICCProfileTransform::IsRGBProfile(profile.data(), (unsigned int)profile.size());
+			if (!bRGBProfile && GetBitmapFormat(pBitmap) == IF_TIFF && ICCProfileTransform::IsCMYKProfile(profile.data(), (unsigned int)profile.size())) {
+				bool isOutOfMemory = false, bWideGamut = false;
+				CJPEGImage* pImage = ReadCMYKImageWithWIC(sFileName, request->FrameIndex, profile, isOutOfMemory, bWideGamut);
+				if (pImage != NULL) {
+					DeleteCachedGDIBitmap(); // the cached bitmap must not be used for the next frame
+					request->Image = pImage;
+					if (bWideGamut) {
 						ICCProfileTransform::CaptureWideGamutProfile();
-						return;
 					}
+					return;
 				}
+			}
+			if (!bRGBProfile && !UseGDIPlusICM()) {
+				// The embedded profile is kept with the image, but only RGB profiles can be applied when painting.
+				// Let GDI+ convert images with other profiles to sRGB as before (gray profiles are handled as RGB profiles).
 				delete pBitmap;
 				m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, TRUE);
 			}

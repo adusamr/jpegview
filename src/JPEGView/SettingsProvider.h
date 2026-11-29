@@ -7,6 +7,8 @@
 #include "ProcessParams.h"
 #include "HashCompareLPCTSTR.h"
 #include <hash_map>
+#include <vector>
+#include <utility>
 
 
 typedef stdext::hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR> IniHashMap;
@@ -19,6 +21,17 @@ class CSettingsProvider
 public:
 	// Singleton instance
 	static CSettingsProvider& This();
+
+	// Reading and writing INI files with UTF-8 (and UTF-16) support, used instead of the Windows INI functions
+	// (see SettingsProvider.cpp for the details).
+	// Value of a key (its last definition in the sections with the given name), sDefault if the key is not present.
+	static CString ReadIniFileString(LPCTSTR fileName, LPCTSTR sectionName, LPCTSTR key, LPCTSTR sDefault);
+	// The keys of the sections with the given name, in file order, each once
+	static std::vector<CString> ReadIniFileKeys(LPCTSTR fileName, LPCTSTR sectionName);
+	// Sets a key, or deletes it if value is NULL. The file is created if it does not exist. Returns false if writing failed.
+	static bool WriteIniFileString(LPCTSTR fileName, LPCTSTR sectionName, LPCTSTR key, LPCTSTR value);
+	// Sets several keys with one write of the file
+	static bool WriteIniFileStrings(LPCTSTR fileName, LPCTSTR sectionName, const std::vector<std::pair<CString, CString>>& keyValues);
 
 	// The methods correspond to the INI file settings
 	bool StoreToEXEPath() { return m_bStoreToEXEPath; }

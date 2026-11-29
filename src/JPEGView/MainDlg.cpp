@@ -5120,11 +5120,7 @@ CString CMainDlg::LoadBookmark(LPCTSTR sFilePath) {
 	sKeynameCleaned.Replace('[','<');
 	sKeynameCleaned.Replace(']','>');
 
-	TCHAR sValueOld[1024];
-	sValueOld[1023] = 0;
-	::GetPrivateProfileString(_T("JPEGView"),sKeynameCleaned,_T(""),sValueOld,1023,BookmarkFilePath);
-	
-	CString sValueOldRestored = CString(sValueOld);
+	CString sValueOldRestored = CSettingsProvider::ReadIniFileString(BookmarkFilePath, _T("JPEGView"), sKeynameCleaned, _T(""));
 	sValueOldRestored.Replace('[','<');
 	sValueOldRestored.Replace(']','>');
 
@@ -5187,16 +5183,14 @@ void CMainDlg::SaveBookmark() {
 				sValueNewCS.Replace(']','>');
 
 				// We try to read the value of the same name
-				TCHAR sValueOld[1024];
-				sValueOld[1023] = 0;
-				::GetPrivateProfileString(_T("JPEGView"),sKeynameCleaned,_T(""),sValueOld,1023,BookmarkFilePath);
-				
+				CString sValueOld = CSettingsProvider::ReadIniFileString(BookmarkFilePath, _T("JPEGView"), sKeynameCleaned, _T(""));
+
 				// continue only if the existant value is different, or if no value exists
-				if ((sValueOld[0] == 0) || (lstrcmpi(sValueOld,sValueNewCS) != 0)) {
+				if (sValueOld.IsEmpty() || sValueOld.CompareNoCase(sValueNewCS) != 0) {
 					if (bIsEndpoint == true) { // On first or last page -> delete entry
-						::WritePrivateProfileString(_T("JPEGView"),sKeynameCleaned,NULL,BookmarkFilePath);
+						CSettingsProvider::WriteIniFileString(BookmarkFilePath, _T("JPEGView"), sKeynameCleaned, NULL);
 					} else {
-						::WritePrivateProfileString(_T("JPEGView"),sKeynameCleaned,sValueNewCS,BookmarkFilePath);
+						CSettingsProvider::WriteIniFileString(BookmarkFilePath, _T("JPEGView"), sKeynameCleaned, sValueNewCS);
 					}
 				}
 			}

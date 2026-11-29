@@ -35,12 +35,18 @@ Changes:
   stored with 8 bit and would add a rounding step.
 - COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
   installer.
+- CMYK JPEGs and TIFFs with an embedded profile are converted with lcms2 also without display color management
+  (relative colorimetric with black point compensation, as CMYK PSDs), instead of with GDI+ color management.
+  CMYK JPEGs with a profile are read with TurboJPEG, which is faster than GDI+.
 - The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
   color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
   that already applied a profile were not affected. Set UseEmbeddedColorProfiles in the INI file instead.
-- INI files encoded as UTF-8 are read correctly: the Windows INI functions read them in the ANSI code page (non-ASCII
-  values garbled) and ignore the first section of a file with UTF-8 BOM (all settings lost, e.g. after saving the INI
-  file as "UTF-8 with BOM" in an editor). UTF-16 and ANSI INI files are read as before.
+- INI files are read and written as UTF-8. JPEGView no longer uses the Windows INI functions, which read files in the
+  ANSI code page (non-ASCII UTF-8 text garbled), ignore the first section of a file with UTF-8 BOM (all settings lost,
+  e.g. after saving the INI file as "UTF-8 with BOM" in an editor) and write characters missing in the ANSI code page
+  as '?'. Settings saved by JPEGView, "Open with" commands and the bookmarks of comic folders and archives
+  (Bookmarks.ini, whose keys are folder names) now keep all characters. UTF-16 INI files keep their encoding, ANSI INI
+  files are read as before and converted to UTF-8 when JPEGView writes to them.
 - Russian files: all of them are now UTF-8 (the INI files, KeyMap.txt.default_ru, KeyMap-README_ru.html and
   HowToInstall_ru.txt were Windows-1251). The Russian INI files got the color management settings (DisplayColorProfile,
   PreciseDisplayColors and the current UseEmbeddedColorProfiles description) and the other descriptions they lacked,
