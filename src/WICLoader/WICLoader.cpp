@@ -2,6 +2,7 @@
 
 #include "stdafx.h"
 #include "MaxImageDef.h"
+#include <string.h>
 
 #pragma comment(lib, "WindowsCodecs.lib")
 
@@ -42,6 +43,43 @@ __declspec(dllexport) bool __stdcall WICPresent(void) {
 	return wicPresent;
 }
 
+// EXIF color space from the metadata of a frame: 1 = sRGB, 2 = Adobe RGB (ColorSpace tag 2, or "uncalibrated" with the
+// interoperability index "R03", as cameras mark Adobe RGB), 0 if not present.
+// The WIC decoders report the EXIF color space as color context only for some formats (TIFF, not JPEG XR) and do not
+// report "R03".
+static unsigned int GetExifColorSpaceFromMetadata(IWICBitmapFrameDecode* piBitmapFrame) {
+	IWICMetadataQueryReader* pReader = NULL;
+	if (FAILED(piBitmapFrame->GetMetadataQueryReader(&pReader)) || pReader == NULL) {
+		return 0;
+	}
+	static const wchar_t* const colorSpaceQueries[] = { L"/ifd/exif/{ushort=40961}", L"/app1/ifd/exif/{ushort=40961}" };
+	static const wchar_t* const interopQueries[] = { L"/ifd/exif/{ushort=40965}/{ushort=1}", L"/app1/ifd/exif/{ushort=40965}/{ushort=1}" };
+	unsigned int result = 0;
+	for (int i = 0; i < 2 && result == 0; i++) {
+		PROPVARIANT value;
+		PropVariantInit(&value);
+		if (FAILED(pReader->GetMetadataByName(colorSpaceQueries[i], &value))) {
+			continue;
+		}
+		unsigned int colorSpace = (value.vt == VT_UI2) ? value.uiVal : ((value.vt == VT_UI4) ? value.ulVal : 0);
+		PropVariantClear(&value);
+		if (colorSpace == 1 || colorSpace == 2) {
+			result = colorSpace;
+		} else if (colorSpace == 0xFFFF) {
+			PropVariantInit(&value);
+			if (SUCCEEDED(pReader->GetMetadataByName(interopQueries[i], &value))) {
+				if (value.vt == VT_LPSTR && value.pszVal != NULL && strncmp(value.pszVal, "R03", 3) == 0) {
+					result = 2;
+				}
+				PropVariantClear(&value);
+			}
+			break;
+		}
+	}
+	pReader->Release();
+	return result;
+}
+
 // Gets the color context of a frame: the bytes of an embedded ICC profile (allocated with allocator, its size in
 // *profileSize) and/or the EXIF color space (1 = sRGB, 2 = Adobe RGB) in *exifColorSpace. Nothing if the frame has none.
 static void GetColorContext(IWICImagingFactory* piImagingFactory, IWICBitmapFrameDecode* piBitmapFrame,
@@ -50,6 +88,7 @@ static void GetColorContext(IWICImagingFactory* piImagingFactory, IWICBitmapFram
 	const UINT MAX_CONTEXTS = 8;
 	UINT count = 0;
 	if (FAILED(piBitmapFrame->GetColorContexts(0, NULL, &count)) || count == 0) {
+		*exifColorSpace = GetExifColorSpaceFromMetadata(piBitmapFrame);
 		return;
 	}
 	count = min(count, MAX_CONTEXTS);
@@ -88,6 +127,9 @@ static void GetColorContext(IWICImagingFactory* piImagingFactory, IWICBitmapFram
 	}
 	for (UINT i = 0; i < created; i++) {
 		contexts[i]->Release();
+	}
+	if (*profile == NULL && *exifColorSpace == 0) {
+		*exifColorSpace = GetExifColorSpaceFromMetadata(piBitmapFrame);
 	}
 }
 
