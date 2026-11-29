@@ -116,7 +116,19 @@ Delete
 Delete current file on disk permanently	
 Delete image file	
 Descending	
+Display colors: not converted (DisplayColorProfile=none)	
+Display colors: not converted (lcms2.dll not found)	
+Display conversion: fast path, max. difference to Little CMS %s (limit %s)	
+Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false	
+Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)	
+Display conversion: Little CMS (floating point), no fast path for these profiles	
+Display conversion: Little CMS (floating point), the display profile has lookup tables	
+Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)	
+Display conversion: Little CMS (floating point), the image profile has lookup tables	
+Display conversion: none	
 Display image (EXIF) information	
+Display profile: %s	
+Display profile: none, the display is treated as sRGB	
 Do you really want to delete the current image file on disk?	
 Do you really want to permanently delete the file %filename%?	
 Do you really want to permanently delete this file?	

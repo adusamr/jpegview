@@ -2797,7 +2797,7 @@ void CMainDlg::ExecuteCommand(int nCommand) {
 			{
 				MouseOn();
 				HMODULE hMod = ::LoadLibrary(_T("RICHED32.DLL"));
-				CAboutDlg dlgAbout;
+				CAboutDlg dlgAbout(m_pCurrentImage);
 				dlgAbout.DoModal();
 				::FreeLibrary(hMod);
 			}

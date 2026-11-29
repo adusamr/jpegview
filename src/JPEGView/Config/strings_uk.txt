@@ -117,7 +117,19 @@ Delete	Видалити
 Delete current file on disk permanently	Остаточно видалити поточний файл з диска
 Delete image file	Видалити файл зображення
 Descending	За зменшенням
+Display colors: not converted (DisplayColorProfile=none)	Кольори на екрані: не перетворюються (DisplayColorProfile=none)
+Display colors: not converted (lcms2.dll not found)	Кольори на екрані: не перетворюються (не знайдено lcms2.dll)
+Display conversion: fast path, max. difference to Little CMS %s (limit %s)	Перетворення для екрана: швидкий шлях, макс. відхилення від Little CMS %s (межа %s)
+Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false	Перетворення для екрана: Little CMS (8 біт, під час відмальовування), PreciseDisplayColors=false
+Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)	Перетворення для екрана: Little CMS (8 біт, під час відмальовування), цей вигляд не масштабується з високою якістю (наприклад, у масштабі 1:1)
+Display conversion: Little CMS (floating point), no fast path for these profiles	Перетворення для екрана: Little CMS (з рухомою комою), швидкий шлях для цих профілів неможливий
+Display conversion: Little CMS (floating point), the display profile has lookup tables	Перетворення для екрана: Little CMS (з рухомою комою), у профілі монітора є таблиці перетворення (LUT)
+Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)	Перетворення для екрана: Little CMS (з рухомою комою), швидкий шлях відхилявся б на %s (межа %s)
+Display conversion: Little CMS (floating point), the image profile has lookup tables	Перетворення для екрана: Little CMS (з рухомою комою), у профілі зображення є таблиці перетворення (LUT)
+Display conversion: none	Перетворення для екрана: немає
 Display image (EXIF) information	Відомості про зображення (EXIF)
+Display profile: %s	Профіль монітора: %s
+Display profile: none, the display is treated as sRGB	Профіль монітора: немає, монітор вважається sRGB
 Do you really want to delete the current image file on disk?	Ви справді хочете видалити поточний файл зображення з диска?
 Do you really want to permanently delete the file %filename%?	Ви справді хочете видалити файл %filename%?
 Do you really want to permanently delete this file?	Ви справді хочете остаточно видалити цей файл?

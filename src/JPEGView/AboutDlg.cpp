@@ -3,6 +3,8 @@
 #include "NLS.h"
 #include "SettingsProvider.h"
 #include "Helpers.h"
+#include "JPEGImage.h"
+#include "ICCProfileTransform.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
@@ -31,11 +33,77 @@ static CString GetReadmeFileName() {
 	return sReadmeFileName;
 }
 
+// How the colors of the current image are converted to the display: with the matrix/TRC fast path of the resampler
+// (PreciseDisplayColors=true), with Little CMS in floating point if the fast path is not possible or differs from
+// Little CMS (see SetMatrixShaper() in ICCProfileTransform.cpp), or with Little CMS in 8 bit when painted
+static CString GetDisplayColorsText(CJPEGImage* pImage) {
+	if (!CDisplayColorProfile::IsEnabled()) {
+		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
+		sSetting.Trim();
+		bool bDisabled = sSetting.IsEmpty() || sSetting.CompareNoCase(_T("none")) == 0 || sSetting.CompareNoCase(_T("false")) == 0;
+		return CNLS::GetString(bDisabled ? _T("Display colors: not converted (DisplayColorProfile=none)") :
+			_T("Display colors: not converted (lcms2.dll not found)"));
+	}
+	CString sText;
+	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();
+	if (sProfileName.IsEmpty()) {
+		sText = CNLS::GetString(_T("Display profile: none, the display is treated as sRGB"));
+	} else {
+		sText.Format(CNLS::GetString(_T("Display profile: %s")), (LPCTSTR)sProfileName);
+	}
+	if (pImage == NULL) {
+		return sText;
+	}
+
+	CString sColorSpace = ICCProfileTransform::GetProfileName(pImage->GetICCProfile());
+	if (sColorSpace.IsEmpty()) {
+		sColorSpace = _T("sRGB");
+	}
+	sText += _T("\n") + CString(CNLS::GetString(_T("Current image"))) + _T(": ") + sColorSpace;
+
+	CString sLine, sDifference, sTolerance;
+	sTolerance.Format(_T("%g"), CDisplayRenderTransform::MatrixShaperTolerance());
+	const CDisplayRenderTransform* pTransform = pImage->DIBRenderTransform();
+	if (pTransform != NULL) {
+		// converted to the display by the resampler
+		sDifference.Format(_T("%.7f"), pTransform->MatrixShaperMaxDifference());
+		switch (pTransform->MatrixShaperStatus()) {
+			case CDisplayRenderTransform::MatrixShaperUsed:
+				sLine.Format(CNLS::GetString(_T("Display conversion: fast path, max. difference to Little CMS %s (limit %s)")),
+					(LPCTSTR)sDifference, (LPCTSTR)sTolerance);
+				break;
+			case CDisplayRenderTransform::MatrixShaperCheckFailed:
+				sLine.Format(CNLS::GetString(_T("Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)")),
+					(LPCTSTR)sDifference, (LPCTSTR)sTolerance);
+				break;
+			case CDisplayRenderTransform::MatrixShaperImageProfileLUT:
+				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), the image profile has lookup tables"));
+				break;
+			case CDisplayRenderTransform::MatrixShaperDisplayProfileLUT:
+				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), the display profile has lookup tables"));
+				break;
+			default:
+				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), no fast path for these profiles"));
+				break;
+		}
+	} else if (CDisplayColorProfile::GetTransform(pImage->GetICCProfile()) != NULL) {
+		// converted when painted (see CMainDlg::ConvertDIBForDisplay())
+		sLine = CNLS::GetString(CSettingsProvider::This().PreciseDisplayColors() ?
+			_T("Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)") :
+			_T("Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false"));
+	} else {
+		sLine = CNLS::GetString(_T("Display conversion: none"));
+	}
+	sText += _T("\n") + sLine;
+	return sText;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////
 // CAboutDlg
 //////////////////////////////////////////////////////////////////////////////////////////////
 
-CAboutDlg::CAboutDlg(void) {
+CAboutDlg::CAboutDlg(CJPEGImage* pCurrentImage) {
+	m_sDisplayColors = GetDisplayColorsText(pCurrentImage);
 }
 
 CAboutDlg::~CAboutDlg(void) {
@@ -67,6 +135,7 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 	m_lblVersion.Attach(GetDlgItem(IDC_JPEGVIEW));
 	m_lblSIMD.Attach(GetDlgItem(IDC_SIMDMODE));
 	m_lblNumCores.Attach(GetDlgItem(IDC_NUMCORES));
+	m_lblDisplayColors.Attach(GetDlgItem(IDC_DISPLAYCOLORS));
 	m_richEdit.Attach(GetDlgItem(IDC_LICENSE));
 	m_btnClose.Attach(GetDlgItem(IDC_CLOSE));
 	m_lblIcon.Attach(GetDlgItem(IDC_ICONJPEGVIEW));
@@ -79,6 +148,7 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 	_sntprintf_s(sNumCores, 16, 16, _T("%d"), CSettingsProvider::This().NumberOfCoresToUse());
 	_sntprintf_s(sNumCoresTotal, 16, 16, _T("%d"), Helpers::NumConcurrentThreads());
 	m_lblNumCores.SetWindowText(CString(CNLS::GetString(_T("Number of CPU cores used"))) + _T(": ") + sNumCores + _T(" / ") + sNumCoresTotal);
+	m_lblDisplayColors.SetWindowText(m_sDisplayColors);
 	m_btnClose.SetWindowText(CNLS::GetString(_T("Close")));
 
 	m_richEdit.SetBackgroundColor(::GetSysColor(COLOR_3DFACE));

@@ -10,6 +10,10 @@ New features:
   mode, unsharp mask) are not available in this mode; Sharpen is. Set PreciseDisplayColors=false to use them.
   For matrix/TRC profiles (nearly all monitor profiles) the conversion is computed with one matrix and tone curve
   tables, many times faster than the exact floating point evaluation of Little CMS, which is used for other profiles.
+  The fast path is checked against Little CMS when it is created and only used if it differs by at most 0.001 (about
+  a quarter of an 8 bit step). The About dialog shows how the current image is converted to the display: fast path
+  (with its largest difference to Little CMS), Little CMS in floating point (and why), or Little CMS in 8 bit when
+  painted (e.g. at 1:1 zoom, where the image is not resampled).
 - Camera JPEGs shot in Adobe RGB no longer look desaturated: cameras mark Adobe RGB in the EXIF data (color space
   "uncalibrated" with the interoperability index "R03") instead of embedding a profile, which is now recognized.
   The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).

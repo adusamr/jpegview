@@ -5,6 +5,8 @@
 
 #include "resource.h"
 
+class CJPEGImage;
+
 // About dialog
 class CAboutDlg : public CDialogImpl<CAboutDlg>
 {
@@ -24,13 +26,16 @@ public:
 	LRESULT OnCloseDialog(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/, BOOL& /*bHandled*/);
 	LRESULT OnLinkClicked(WPARAM wParam, LPNMHDR lpnmhdr, BOOL& bHandled);
 
-	CAboutDlg(void);
+	// pCurrentImage: the image shown in the main window (NULL if none), its display color conversion is shown
+	CAboutDlg(CJPEGImage* pCurrentImage = NULL);
 	~CAboutDlg(void);
 
 private:
 	CStatic m_lblVersion;
 	CStatic m_lblSIMD;
 	CStatic m_lblNumCores;
+	CStatic m_lblDisplayColors;
+	CString m_sDisplayColors; // determined in the constructor, the image may change while the dialog is open
 	CRichEditCtrl m_richEdit;
 	CStatic m_lblIcon;
 	CButton m_btnClose;

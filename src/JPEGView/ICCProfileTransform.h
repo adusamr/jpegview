@@ -138,11 +138,35 @@ class CDisplayRenderTransform
 public:
 	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
-	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false) {}
+	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false),
+		m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
 	~CDisplayRenderTransform();
 
 	// Number of intervals of the tone curve tables of the matrix/TRC fast path
 	static const int MATRIX_SHAPER_CURVE_INTERVALS = 4096;
+
+	// Largest difference of the fast path to the lcms2 transform (display values 0..1, about a quarter of an 8 bit step)
+	// for which the fast path is used
+	static float MatrixShaperTolerance() { return 0.001f; }
+
+	// Whether the fast path is used, and why not (shown in the About dialog)
+	enum EMatrixShaperStatus {
+		MatrixShaperUsed, // fast path, it matches the lcms2 transform within MatrixShaperTolerance()
+		MatrixShaperCheckFailed, // lcms2: the fast path differs from it by more than MatrixShaperTolerance()
+		MatrixShaperImageProfileLUT, // lcms2: the image profile has lookup tables
+		MatrixShaperDisplayProfileLUT, // lcms2: the display profile is not a matrix/TRC profile or has lookup tables
+		MatrixShaperNotPossible // lcms2: the colorant matrix or a tone curve of the profiles cannot be inverted
+	};
+	// Set when the transform is created. fMaxDifference: largest difference to lcms2 found by the check of the fast path
+	// (see MatrixShaperMaxDifference())
+	void SetMatrixShaperStatus(EMatrixShaperStatus eStatus, float fMaxDifference) {
+		m_eMatrixShaperStatus = eStatus;
+		m_fMatrixShaperMaxDifference = fMaxDifference;
+	}
+	EMatrixShaperStatus MatrixShaperStatus() const { return m_eMatrixShaperStatus; }
+	// Largest difference of the fast path to the lcms2 transform on the colors it was checked with (display values 0..1),
+	// for MatrixShaperUsed and MatrixShaperCheckFailed; -1 if the check was not done
+	float MatrixShaperMaxDifference() const { return m_fMatrixShaperMaxDifference; }
 
 	// Matrix/TRC fast path, used by Convert() instead of the lcms2 transform (which evaluates every pixel exactly in
 	// floating point, many times slower): display RGB (linear) = matrix * image RGB (linear) + offset, then the inverse
@@ -167,6 +191,8 @@ private:
 	void* m_transform;
 	bool m_bEncodeSRGB; // profile with lookup tables: the linear values are encoded with the sRGB tone curve before the transform
 	bool m_bMatrixShaper; // fast path set (SetMatrixShaper())
+	EMatrixShaperStatus m_eMatrixShaperStatus;
+	float m_fMatrixShaperMaxDifference;
 	float m_matrix[9];
 	float m_offset[3];
 	std::vector<float> m_curves[3];
@@ -194,6 +220,10 @@ public:
 
 	// True if a (non identity) display transform for sRGB images is currently active
 	static bool IsActive();
+
+	// True if display color management is on (DisplayColorProfile is not "none" and lcms2.dll is available). The display
+	// is treated as sRGB if no usable display profile was found (ActiveProfileName() is then empty).
+	static bool IsEnabled() { return sm_bEnabled; }
 
 	// Gets the transform from the given embedded image profile to the display, or the sRGB to display transform
 	// if profile is empty. Returns NULL if no conversion is needed or possible. The transform stays valid until

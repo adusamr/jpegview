@@ -236,6 +236,10 @@ public:
 	// It must then be painted as it is, without conversion, and must not leave JPEGView (see DIBPixelsLastProcessedForExport()).
 	bool IsDIBDisplayEncoded() const { return m_pDIBRenderTransform != NULL; }
 
+	// The transform the DIB returned by the last GetDIB() call was converted to the display with, NULL if it is not
+	// display encoded (see IsDIBDisplayEncoded())
+	const CDisplayRenderTransform* DIBRenderTransform() const { return m_pDIBRenderTransform.get(); }
+
 	// Same as DIBPixelsLastProcessed(true), but never converted to the color space of the display: if the last DIB is
 	// (see IsDIBDisplayEncoded()), it is created again in the color space of the image. For pixels leaving JPEGView.
 	void* DIBPixelsLastProcessedForExport();

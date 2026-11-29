@@ -1264,11 +1264,17 @@ namespace {
 	// It is computed as lcms2 computes the transform with relative colorimetric intent and black point compensation:
 	// colorant matrices, black point compensation as in ComputeBlackPointCompensation() (cmscnvrt.c) with the black
 	// points detected by lcms2, cmsReverseToneCurve() of the display tone curves. The result is checked against the lcms2
-	// transform (reference, float BGR to float BGR) on a grid of colors; the fast path is not set if they differ.
+	// transform (reference, float BGR to float BGR) on a grid of colors; the fast path is not set if they differ by more
+	// than CDisplayRenderTransform::MatrixShaperTolerance(). The outcome is kept in the transform (SetMatrixShaperStatus()).
 	void SetMatrixShaper(CDisplayRenderTransform* pTransform, cmsHTRANSFORM reference, cmsHPROFILE hIn, cmsHPROFILE hOut) {
 		const cmsTagSignature colorants[3] = { cmsSigRedColorantTag, cmsSigGreenColorantTag, cmsSigBlueColorantTag };
 		const cmsTagSignature trcs[3] = { cmsSigRedTRCTag, cmsSigGreenTRCTag, cmsSigBlueTRCTag };
-		if (GetMatrixShaperToneCurveType(hIn) == 0 || GetMatrixShaperToneCurveType(hOut) == 0 || HasOutputLookupTables(hOut)) {
+		if (GetMatrixShaperToneCurveType(hOut) == 0 || HasOutputLookupTables(hOut)) {
+			pTransform->SetMatrixShaperStatus(CDisplayRenderTransform::MatrixShaperDisplayProfileLUT, -1.0f);
+			return;
+		}
+		pTransform->SetMatrixShaperStatus(CDisplayRenderTransform::MatrixShaperNotPossible, -1.0f); // until the check below
+		if (GetMatrixShaperToneCurveType(hIn) == 0) {
 			return;
 		}
 		double source[3][3], display[3][3]; // rows X, Y, Z, columns R, G, B
@@ -1345,18 +1351,26 @@ namespace {
 		int nSamples = (int)samples.size() / 3;
 		std::vector<float> expected(samples.size());
 		cmsDoTransform(reference, samples.data(), expected.data(), (cmsUInt32Number)nSamples);
+		float fMaxDifference = 0.0f;
 		for (int i = 0; i < nSamples; i++) {
 			const float* bgr = &samples[3 * i];
 			float rgb[3] = { bgr[2], bgr[1], bgr[0] }, result[3];
 			test.ConvertMatrixShaper(rgb, result);
 			for (int c = 0; c < 3; c++) {
 				float e = Clamp01(expected[3 * i + 2 - c]);
-				if (!(fabsf(e - result[c]) <= 0.001f)) {
-					return; // differs from lcms2 by more than a quarter of an 8 bit step
+				float fDifference = fabsf(e - result[c]);
+				if (!(fDifference <= fMaxDifference)) {
+					fMaxDifference = (fDifference == fDifference) ? fDifference : 1.0f; // NaN: largest possible difference
 				}
 			}
 		}
+		if (fMaxDifference > CDisplayRenderTransform::MatrixShaperTolerance()) {
+			// differs from lcms2 by more than about a quarter of an 8 bit step
+			pTransform->SetMatrixShaperStatus(CDisplayRenderTransform::MatrixShaperCheckFailed, fMaxDifference);
+			return;
+		}
 		pTransform->SetMatrixShaper(matrix, offset, curves);
+		pTransform->SetMatrixShaperStatus(CDisplayRenderTransform::MatrixShaperUsed, fMaxDifference);
 	}
 
 	bool IsSameProfile(const ICCProfilePtr& profile1, const ICCProfilePtr& profile2) {
@@ -1419,6 +1433,8 @@ namespace {
 				if (!bEncodeSRGB) {
 					// matrix/TRC to matrix/TRC (the usual case): fast path, lcms2 evaluates float transforms exactly
 					SetMatrixShaper(pTransform, reference, hIn, hOut);
+				} else {
+					pTransform->SetMatrixShaperStatus(CDisplayRenderTransform::MatrixShaperImageProfileLUT, -1.0f);
 				}
 			}
 		} catch (...) {

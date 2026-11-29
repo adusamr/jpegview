@@ -114,7 +114,19 @@ Delete	Удалить
 Delete current file on disk permanently	Окончательно удалить этот файл
 Delete image file	Удалить графический файл
 Descending	По убыванию
+Display colors: not converted (DisplayColorProfile=none)	Цвета на экране: не преобразуются (DisplayColorProfile=none)
+Display colors: not converted (lcms2.dll not found)	Цвета на экране: не преобразуются (не найден lcms2.dll)
+Display conversion: fast path, max. difference to Little CMS %s (limit %s)	Преобразование для экрана: быстрый путь, макс. отличие от Little CMS %s (предел %s)
+Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false	Преобразование для экрана: Little CMS (8 бит, при отрисовке), PreciseDisplayColors=false
+Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)	Преобразование для экрана: Little CMS (8 бит, при отрисовке), этот вид не масштабируется с высоким качеством (например, при масштабе 1:1)
+Display conversion: Little CMS (floating point), no fast path for these profiles	Преобразование для экрана: Little CMS (с плавающей точкой), быстрый путь для этих профилей невозможен
+Display conversion: Little CMS (floating point), the display profile has lookup tables	Преобразование для экрана: Little CMS (с плавающей точкой), в профиле монитора есть таблицы преобразования (LUT)
+Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)	Преобразование для экрана: Little CMS (с плавающей точкой), быстрый путь отличался бы на %s (предел %s)
+Display conversion: Little CMS (floating point), the image profile has lookup tables	Преобразование для экрана: Little CMS (с плавающей точкой), в профиле изображения есть таблицы преобразования (LUT)
+Display conversion: none	Преобразование для экрана: нет
 Display image (EXIF) information	Показать сведения об изображении (EXIF)
+Display profile: %s	Профиль монитора: %s
+Display profile: none, the display is treated as sRGB	Профиль монитора: нет, монитор считается sRGB
 Do you really want to delete the current image file on disk?	Удалить текущий графический файл?
 Do you really want to permanently delete the file %filename%?	Удалить файл %filename% окончательно?
 Do you really want to permanently delete this file?	Удалить этот файл окончательно?
