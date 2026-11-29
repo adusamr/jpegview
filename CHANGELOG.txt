@@ -74,7 +74,8 @@ Bugs fixed:
   with display color management (then also used by the high quality resampling filter).
 - CMYK PSD files ignored their embedded profile (naive conversion to RGB). The profile is now applied with lcms2, to
   the wide gamut working space with display color management, else to sRGB. Gray PSD files use their profile too.
-- Images read with WIC (e.g. JPEG XR) ignored their embedded ICC profile and an Adobe RGB EXIF color space.
+- Images read with WIC (e.g. JPEG XR) ignored their embedded ICC profile and an Adobe RGB EXIF color space (also
+  when marked as "uncalibrated" with the interoperability index R03, as cameras do).
 - QOI images in linear color space were converted to sRGB without rounding (too dark by up to 1 of 255).
 - 16 bit PNG images are now rounded to 8 bit instead of taking the high byte (too dark by up to 1 of 255).
 - The Russian INI files had the old name TrimWithoutPromptLosslessJPEG instead of CropWithoutPromptLosslessJPEG, so
