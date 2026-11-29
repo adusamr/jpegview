@@ -316,7 +316,7 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
         }
 
 		png_set_expand(png_ptr);
-		png_set_strip_16(png_ptr);
+		png_set_scale_16(png_ptr); // 16 bit to 8 bit rounded (png_set_strip_16() takes the high byte, too dark by up to 1)
 		png_set_gray_to_rgb(png_ptr);
 		png_set_add_alpha(png_ptr, 0xff, PNG_FILLER_AFTER);
 		png_set_bgr(png_ptr);

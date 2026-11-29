@@ -340,9 +340,8 @@ MinimalDisplayTime=0
 ; Camera JPEGs and the previews of RAW files shot in Adobe RGB, which mark this in their EXIF data instead of
 ; embedding a profile, are shown as Adobe RGB.
 ; Without display color management (DisplayColorProfile=none), images are converted to sRGB when loaded.
-; This option makes loading slower only for JPEGs with a grayscale profile, which JPEGView then reads with GDI+
-; instead of TurboJPEG. (CMYK JPEGs are read with GDI+, with or without this option, unless display color
-; management is on.)
+; CMYK JPEGs are read with GDI+ (slower than TurboJPEG), with or without this option, unless display color
+; management is on.
 UseEmbeddedColorProfiles=true
 
 ; Color profile of the display, used to show colors correctly on wide gamut or calibrated monitors.

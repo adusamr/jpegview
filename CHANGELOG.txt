@@ -14,6 +14,8 @@ New features:
 - PNG: the cICP chunk is used (it has priority over the iCCP profile, as in the PNG 3rd edition), and the gAMA and
   cHRM chunks of images without ICC profile. gAMA 1/2.2 without other color information is treated as sRGB, as
   browsers do. Needs UseEmbeddedColorProfiles=true.
+- DNG files: the exposure correction of the BaselineExposure tag is applied (as raw converters do by default), from
+  -2 to +3 EV, with highlights compressed instead of clipped when brightening.
 Changes:
 - Images with an embedded profile whose tone curve is not the sRGB curve (e.g. Adobe RGB, ProPhoto RGB, linear) are
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
@@ -33,6 +35,9 @@ Changes:
   stored with 8 bit and would add a rounding step.
 - COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
   installer.
+- The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
+  color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
+  that already applied a profile were not affected. Set UseEmbeddedColorProfiles in the INI file instead.
 Bugs fixed:
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
@@ -47,6 +52,15 @@ Bugs fixed:
 - GIF images, and other images read with GDI+ that have no ICC profile (e.g. TIFF), could not be read when display
   color management was on ("could not be read"). Asking GDI+ for the missing ICC profile left an error status that
   was taken as read error. Broken since 26.11.0.
+- Grayscale ICC profiles (e.g. "Dot Gain 20%" or gray gamma 2.2) were ignored for PNG, WebP, AVIF, HEIF, lossless
+  JPEG XL and PSD images, and gray JPEGs with such a profile were read with GDI+. A gray profile is now applied like an
+  RGB profile with the same tone curve, which is exact for the gray pixels: converted to sRGB, or kept with the image
+  with display color management (then also used by the high quality resampling filter).
+- CMYK PSD files ignored their embedded profile (naive conversion to RGB). The profile is now applied with lcms2, to
+  the wide gamut working space with display color management, else to sRGB. Gray PSD files use their profile too.
+- Images read with WIC (e.g. JPEG XR) ignored their embedded ICC profile and an Adobe RGB EXIF color space.
+- QOI images in linear color space were converted to sRGB without rounding (too dark by up to 1 of 255).
+- 16 bit PNG images are now rounded to 8 bit instead of taking the high byte (too dark by up to 1 of 255).
 
 [26.11.6] 2026-11-23
 Bugs fixed:

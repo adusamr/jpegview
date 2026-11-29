@@ -207,7 +207,6 @@ public:
 			m_bBookModePageHeightChanged = true;
 		}
 	}
-/*GF*/	void SetUseEmbeddedColorProfiles(int bUseEmbeddedColorProfiles) { m_bUseEmbeddedColorProfiles = bUseEmbeddedColorProfiles; }
 /*GF*/	void SaveCustomSettings();
 
 private:

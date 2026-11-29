@@ -764,8 +764,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 		if (::ReadFile(hFile, pBuffer, nFileSize, (LPDWORD) &nNumBytesRead, NULL) && nNumBytesRead == nFileSize) {
 			// With UseEmbeddedColorProfiles=true, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
 			// decoder can be used: either the profile is kept with the image and applied when painting (display color
-			// management), or the decoded pixels are converted to sRGB with lcms2 by TurboJpeg::ReadImage(). Only images with profiles that are not RGB
-			// (e.g. CMYK or gray), or if lcms2 is not available, are read with GDI+ color management.
+			// management), or the decoded pixels are converted to sRGB with lcms2 by TurboJpeg::ReadImage(). Gray profiles are handled as
+			// RGB profiles (see ICCProfileTransform::CreateTransform()). Only images with other profiles (CMYK without display color
+			// management), or if lcms2 is not available, are read with GDI+ color management.
 			bool bKeepColorSpace = ICCProfileTransform::KeepEmbeddedColorSpace();
 			bool bProfileHandled = true;
 			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space, see below
@@ -781,7 +782,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						pTransformCMYK = ICCProfileTransform::CreateWideGamutTransform(iccProfile.data(), nProfileSize,
 							HasJPEGAdobeMarker(pBuffer, nFileSize) ? ICCProfileTransform::FORMAT_CMYK_INVERTED : ICCProfileTransform::FORMAT_CMYK);
 					}
-					bProfileHandled = pTransformCMYK != NULL; // else: CMYK or gray profile, or lcms2 not available
+					bProfileHandled = pTransformCMYK != NULL; // else: CMYK or Lab profile, or lcms2 not available
 				} else if (bKeepColorSpace) {
 					ICCProfileTransform::CaptureProfile(iccProfile.data(), nProfileSize); // not captured if sRGB
 				} else if (!ICCProfileTransform::IsSRGBProfile(iccProfile.data(), nProfileSize)) {
@@ -1362,7 +1363,7 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 		if (CSettingsProvider::This().UseEmbeddedColorProfiles() && !UseGDIPlusICM()) {
 			// The embedded profile is kept with the image, but only RGB profiles can be applied when painting.
 			// CMYK TIFFs are read with WIC and converted to a wide gamut RGB working space that is kept with the image.
-			// Let GDI+ convert images with other profiles (e.g. gray) to sRGB as before.
+			// Let GDI+ convert images with other profiles to sRGB as before (gray profiles are handled as RGB profiles).
 			std::vector<unsigned char> profile = GetGDIPlusICCProfile(pBitmap);
 			if (!profile.empty() && !ICCProfileTransform::IsRGBProfile(profile.data(), (unsigned int)profile.size())) {
 				if (GetBitmapFormat(pBitmap) == IF_TIFF && ICCProfileTransform::IsCMYKProfile(profile.data(), (unsigned int)profile.size())) {
@@ -1405,21 +1406,37 @@ typedef unsigned char* Allocator(size_t sizeInBytes);
 typedef void Deallocator(unsigned char* buffer);
 
 __declspec(dllimport) unsigned char* __stdcall LoadImageWithWIC(LPCWSTR fileName, Allocator* allocator, Deallocator* deallocator,
-	unsigned int* width, unsigned int* height);
+	unsigned int* width, unsigned int* height, unsigned char** profile, unsigned int* profileSize, unsigned int* exifColorSpace);
 
 void CImageLoadThread::ProcessReadWICRequest(CRequest* request) {
 	const wchar_t* sFileName;
 	sFileName = (const wchar_t*)request->FileName;
 
+	unsigned char* pProfile = NULL;
 	try {
 		uint32 nWidth, nHeight;
-		unsigned char* pDIB = LoadImageWithWIC(sFileName, &alloc, &dealloc, &nWidth, &nHeight);
+		unsigned int nProfileSize = 0, nExifColorSpace = 0;
+		unsigned char* pDIB = LoadImageWithWIC(sFileName, &alloc, &dealloc, &nWidth, &nHeight, &pProfile, &nProfileSize, &nExifColorSpace);
 		if (pDIB != NULL) {
+			// WIC does not color manage the pixels: apply the embedded profile, or Adobe RGB marked in the EXIF data
+			// (converted to sRGB, or the profile is kept with the image, then no transform is returned)
+			void* transform = NULL;
+			if (pProfile != NULL) {
+				transform = ICCProfileTransform::CreateTransform(pProfile, nProfileSize, ICCProfileTransform::FORMAT_BGRA);
+			} else if (nExifColorSpace == 2) {
+				ICCProfilePtr adobeRGB = ICCProfileTransform::GetAdobeRGBProfile();
+				if (adobeRGB != NULL) {
+					transform = ICCProfileTransform::CreateTransform(adobeRGB->data(), (unsigned int)adobeRGB->size(), ICCProfileTransform::FORMAT_BGRA);
+				}
+			}
+			ICCProfileTransform::DoTransform(transform, pDIB, pDIB, nWidth, nHeight, nWidth * 4);
+			ICCProfileTransform::DeleteTransform(transform);
 			request->Image = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 4, 0, IF_WIC, false, 0, 1, 0);
 		}
 	} catch (...) {
 		// fatal error in WIC
 	}
+	delete[] pProfile;
 }
 
 bool CImageLoadThread::ProcessImageAfterLoad(CRequest * request) {

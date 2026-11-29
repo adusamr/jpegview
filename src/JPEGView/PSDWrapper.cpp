@@ -216,7 +216,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			// Parse image resources
 			switch (nResourceID) {
 				case 0x040F: // ICC Profile
-					if (nColorMode == MODE_RGB) {
+					if (nColorMode == MODE_RGB || nColorMode == MODE_CMYK || nColorMode == MODE_Grayscale) {
 						pICCProfile = new(std::nothrow) char[nResourceSize];
 					}
 					if (pICCProfile != NULL) {
@@ -298,7 +298,18 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 		}
 
 		// Apply ICC Profile
-		if (nChannels == 3 || nChannels == 4) {
+		bool bCMYKTransform = false; // CMYK with embedded profile, converted with lcms2 to BGR (channels read in C, M, Y, K order)
+		bool bGrayProfile = nColorMode == MODE_Grayscale && nChannels == 1 && pICCProfile != NULL &&
+			CSettingsProvider::This().UseEmbeddedColorProfiles() && ICCProfileTransform::IsRGBProfile(pICCProfile, nICCProfileSize);
+		if (nColorMode == MODE_CMYK && nChannels == 4 && pICCProfile != NULL && CSettingsProvider::This().UseEmbeddedColorProfiles()) {
+			// PSD stores CMYK with 255 = no ink. Converted to the wide gamut working space that is kept with the image, else to sRGB.
+			transform = ICCProfileTransform::CreateWideGamutTransform(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED);
+			bWideGamutTransform = transform != NULL;
+			if (transform == NULL) {
+				transform = ICCProfileTransform::CreateCMYKToSRGBTransform(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED);
+			}
+			bCMYKTransform = transform != NULL;
+		} else if (nChannels == 3 || nChannels == 4) {
 			if (nColorMode == MODE_Lab) {
 				// Lab colors can be far outside of sRGB: if possible, convert to a wide gamut working space that is kept with the image
 				ICCProfileTransform::PixelFormat eLabFormat = nChannels == 4 ? ICCProfileTransform::FORMAT_LabA : ICCProfileTransform::FORMAT_Lab;
@@ -332,7 +343,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			unsigned char* pOffset = p;
 			for (unsigned channel = 0; channel < nChannels; channel++) {
 				unsigned rchannel;
-				if (nColorMode == MODE_Lab) {
+				if (nColorMode == MODE_Lab || bCMYKTransform) {
 					rchannel = channel;
 				} else {
 					rchannel = (-channel - 2) % nChannels;
@@ -394,7 +405,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 		} else { // No compression
 			for (unsigned channel = 0; channel < nChannels; channel++) {
 				unsigned rchannel;
-				if (nColorMode == MODE_Lab) {
+				if (nColorMode == MODE_Lab || bCMYKTransform) {
 					rchannel = channel;
 				} else {
 					rchannel = (-channel - 2) % nChannels;
@@ -414,7 +425,49 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			}
 		}
 
-		bool bTransformed = ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+		bool bTransformed;
+		if (bCMYKTransform || bGrayProfile) {
+			// CMYK -> BGR with the profile, or gray -> BGR (R = G = B) for the gray profile: new buffer with 3 channels
+			int nRowSizeBGR = Helpers::DoPadding(nWidth * 3, 4);
+			unsigned char* pBGR = new(std::nothrow) unsigned char[(size_t)nRowSizeBGR * nHeight];
+			if (pBGR == NULL) {
+				bOutOfMemory = true;
+				ThrowIf(true);
+			}
+			const unsigned char* pSource = (const unsigned char*)pPixelData;
+			if (bCMYKTransform) {
+				bTransformed = ICCProfileTransform::DoTransform(transform, pSource, pBGR, nWidth, nHeight, nRowSize);
+				if (!bTransformed) {
+					// as without profile: R = (1 - C)(1 - K), G = (1 - M)(1 - K), B = (1 - Y)(1 - K), 255 = no ink
+					for (unsigned row = 0; row < nHeight; row++) {
+						const unsigned char* s = pSource + (size_t)row * nRowSize;
+						unsigned char* d = pBGR + (size_t)row * nRowSizeBGR;
+						for (unsigned i = 0; i < nWidth; i++, s += 4, d += 3) {
+							d[0] = (unsigned char)((s[2] * s[3] + 127) / 255);
+							d[1] = (unsigned char)((s[1] * s[3] + 127) / 255);
+							d[2] = (unsigned char)((s[0] * s[3] + 127) / 255);
+						}
+					}
+				}
+			} else {
+				for (unsigned row = 0; row < nHeight; row++) {
+					const unsigned char* s = pSource + (size_t)row * nRowSize;
+					unsigned char* d = pBGR + (size_t)row * nRowSizeBGR;
+					for (unsigned i = 0; i < nWidth; i++, d += 3) {
+						d[0] = d[1] = d[2] = s[i];
+					}
+				}
+				// converted to sRGB, or the profile is kept with the image (then no transform is returned)
+				transform = ICCProfileTransform::CreateTransform(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_BGR);
+				bTransformed = ICCProfileTransform::DoTransform(transform, pBGR, pBGR, nWidth, nHeight, nRowSizeBGR);
+			}
+			delete[] (char*)pPixelData;
+			pPixelData = pBGR;
+			nChannels = 3;
+			nRowSize = nRowSizeBGR;
+		} else {
+			bTransformed = ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+		}
 
 		if (nChannels == 4) {
 			if (nColorMode == MODE_CMYK) {

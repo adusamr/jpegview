@@ -25,6 +25,8 @@ public:
 	// If KeepEmbeddedColorSpace() is true and the profile is a (non sRGB) RGB profile, no transform is created:
 	// the profile is stored in the per thread capture slot (see GetCapturedProfile()) and NULL is returned,
 	// so the pixels stay in the color space of the embedded profile.
+	// Gray profiles (with a tone curve) are applied as an RGB profile with the same tone curve on all channels: the
+	// decoders deliver gray pixels as RGB with R = G = B, which this converts exactly like the gray profile.
 	static void* CreateTransform(
 		const void* profile, // pointer to ICC profile
 		unsigned int size, // size of ICC profile in bytes
@@ -52,6 +54,11 @@ public:
 	// or FORMAT_Lab / FORMAT_LabA (CIELAB D50, profile is ignored, output BGR / BGRA).
 	// Returns NULL if KeepEmbeddedColorSpace() is false or the transform cannot be created - then convert to sRGB as before.
 	static void* CreateWideGamutTransform(const void* profile, unsigned int size, PixelFormat format);
+
+	// Create a transform from CMYK with the given CMYK profile to sRGB (BGR output), for images whose colors are not
+	// kept in the wide gamut working space (CreateWideGamutTransform() returns NULL). format is FORMAT_CMYK or
+	// FORMAT_CMYK_INVERTED. Returns NULL if the profile is not a usable CMYK profile.
+	static void* CreateCMYKToSRGBTransform(const void* profile, unsigned int size, PixelFormat format);
 
 	// Stores the profile of the wide gamut working space in the capture slot (see GetCapturedProfile()).
 	// To be called after pixels were successfully converted with a transform from CreateWideGamutTransform().
@@ -92,7 +99,8 @@ public:
 	// Returns true if the profile was captured, i.e. the pixels must not be converted to sRGB.
 	static bool CaptureProfile(const void* profile, unsigned int size);
 
-	// True if the profile is usable and an RGB profile (not CMYK, gray or Lab)
+	// True if the profile is usable and an RGB profile, or a gray profile handled as RGB profile (see CreateTransform()),
+	// i.e. not CMYK or Lab
 	static bool IsRGBProfile(const void* profile, unsigned int size);
 
 	// True if the profile is usable and a standard sRGB profile (converting from it to sRGB changes nothing)

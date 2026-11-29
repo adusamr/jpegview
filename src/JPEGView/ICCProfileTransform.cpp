@@ -19,6 +19,10 @@
 void* ICCProfileTransform::sRGBProfile = NULL;
 
 namespace {
+	ICCProfilePtr GetRGBEquivalentOfGrayProfile(const void* profile, unsigned int size); // see below
+}
+
+namespace {
 	// Defined below: true only for the standard sRGB profiles (checked by exact description, not by a text search,
 	// as e.g. "Linear sRGB" profiles share the sRGB primaries but have another tone curve and must be converted)
 	bool IsSRGBProfile(cmsHPROFILE hProfile, const CString& sPath);
@@ -28,6 +32,13 @@ void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int siz
 {
 	if (profile == NULL || size == 0) {
 		return NULL; // No ICC Profile
+	}
+
+	// Gray profiles are applied as RGB profiles to the gray pixels, which the decoders deliver as RGB
+	ICCProfilePtr rgbEquivalent = GetRGBEquivalentOfGrayProfile(profile, size);
+	if (rgbEquivalent != NULL) {
+		profile = rgbEquivalent->data();
+		size = (unsigned int)rgbEquivalent->size();
 	}
 
 	if ((format == FORMAT_BGRA || format == FORMAT_RGBA || format == FORMAT_BGR || format == FORMAT_RGB) && CaptureProfile(profile, size)) {
@@ -505,6 +516,57 @@ namespace {
 	std::mutex s_toneCurveCacheMutex;
 	std::vector<std::pair<ICCProfilePtr, ToneCurveLUTPtr>> s_toneCurveCache; // profile -> tables, NULL if not needed
 	const size_t TONE_CURVE_CACHE_SIZE = 8;
+
+	// Gray profiles: all decoders deliver the pixels of grayscale images as RGB with R = G = B. An RGB profile with the
+	// tone curve of the gray profile on all channels and primaries whose sum is the white point converts these pixels
+	// exactly like the gray profile converts the gray values. So images with a gray profile are handled like images with
+	// an RGB profile: kept with the image, converted to sRGB or to the display, resampled with their tone curve.
+	// Gray profiles with lookup tables (AToB tags) are not handled. Cached, so that the frames of an animation and
+	// images with the same gray profile get the same RGB profile.
+	std::mutex s_grayCacheMutex;
+	std::vector<std::pair<std::vector<unsigned char>, ICCProfilePtr>> s_grayCache; // gray profile -> RGB profile, empty if not usable
+	const size_t GRAY_CACHE_SIZE = 4;
+
+	ICCProfilePtr GetRGBEquivalentOfGrayProfile(const void* profile, unsigned int size) {
+		const unsigned char* pBytes = (const unsigned char*)profile;
+		if (pBytes == NULL || size < 128 || memcmp(pBytes + 16, "GRAY", 4) != 0) { // data color space in the header
+			return ICCProfilePtr();
+		}
+		{
+			std::lock_guard<std::mutex> lock(s_grayCacheMutex);
+			for (size_t i = 0; i < s_grayCache.size(); i++) {
+				if (s_grayCache[i].first.size() == size && memcmp(s_grayCache[i].first.data(), pBytes, size) == 0) {
+					return s_grayCache[i].second;
+				}
+			}
+		}
+		ICCProfilePtr rgbProfile;
+		try {
+			cmsHPROFILE hGray = cmsOpenProfileFromMem(profile, size);
+			if (hGray != NULL) {
+				bool bLookupTables = cmsIsTag(hGray, cmsSigAToB0Tag) || cmsIsTag(hGray, cmsSigAToB1Tag) || cmsIsTag(hGray, cmsSigAToB2Tag);
+				const cmsToneCurve* curve = (cmsGetColorSpace(hGray) == cmsSigGrayData && !bLookupTables) ?
+					(const cmsToneCurve*)cmsReadTag(hGray, cmsSigGrayTRCTag) : NULL;
+				if (curve != NULL) {
+					const cmsCIExyYTRIPLE srgbPrimaries = { { 0.64, 0.33, 1.0 }, { 0.30, 0.60, 1.0 }, { 0.15, 0.06, 1.0 } };
+					CString sDescription = GetProfileDisplayName(hGray, CString()) + _T(" (gray profile as RGB)");
+					std::vector<unsigned char> data = CreateRGBProfileData(cD65, srgbPrimaries, cmsDupToneCurve(curve), CT2CW(sDescription));
+					if (!data.empty()) {
+						rgbProfile = std::make_shared<const std::vector<unsigned char>>(std::move(data));
+					}
+				}
+				cmsCloseProfile(hGray);
+			}
+		} catch (...) {
+			rgbProfile.reset(); // lcms2.dll not found
+		}
+		std::lock_guard<std::mutex> lock(s_grayCacheMutex);
+		if (s_grayCache.size() >= GRAY_CACHE_SIZE) {
+			s_grayCache.erase(s_grayCache.begin());
+		}
+		s_grayCache.push_back(std::make_pair(std::vector<unsigned char>(pBytes, pBytes + size), rgbProfile));
+		return rgbProfile;
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -535,6 +597,11 @@ void ICCProfileTransform::SetCapturedProfile(const ICCProfilePtr& profile) {
 bool ICCProfileTransform::CaptureProfile(const void* profile, unsigned int size) {
 	if (!KeepEmbeddedColorSpace() || profile == NULL || size < 128) {
 		return false;
+	}
+	ICCProfilePtr rgbEquivalent = GetRGBEquivalentOfGrayProfile(profile, size); // gray profiles are kept as RGB profiles
+	if (rgbEquivalent != NULL) {
+		profile = rgbEquivalent->data();
+		size = (unsigned int)rgbEquivalent->size();
 	}
 	bool bCapture = false;
 	try {
@@ -570,6 +637,9 @@ bool ICCProfileTransform::IsRGBProfile(const void* profile, unsigned int size) {
 		if (hProfile != NULL) {
 			bRGB = cmsGetColorSpace(hProfile) == cmsSigRgbData;
 			cmsCloseProfile(hProfile);
+		}
+		if (!bRGB) {
+			bRGB = GetRGBEquivalentOfGrayProfile(profile, size) != NULL; // gray profiles handled as RGB profiles
 		}
 	} catch (...) {}
 	return bRGB;
@@ -717,55 +787,68 @@ bool ICCProfileTransform::IsCMYKProfile(const void* profile, unsigned int size) 
 	return bCMYK;
 }
 
+namespace {
+	// Transform from CMYK (embedded profile) or Lab to BGR(A) in the RGB profile outProfile, sRGB if empty
+	// (see ICCProfileTransform::CreateWideGamutTransform())
+	cmsHTRANSFORM CreateToRGBTransform(const void* profile, unsigned int size, ICCProfileTransform::PixelFormat format, const ICCProfilePtr& outProfile) {
+		cmsHTRANSFORM transform = NULL;
+		try {
+			cmsUInt32Number inFormat, outFormat;
+			cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION;
+			cmsHPROFILE hIn = NULL;
+			switch (format) {
+				case ICCProfileTransform::FORMAT_CMYK:
+				case ICCProfileTransform::FORMAT_CMYK_INVERTED:
+					if (profile == NULL || size < 128) return NULL;
+					hIn = cmsOpenProfileFromMem(profile, size);
+					if (hIn != NULL && cmsGetColorSpace(hIn) != cmsSigCmykData) {
+						cmsCloseProfile(hIn);
+						return NULL;
+					}
+					inFormat = (format == ICCProfileTransform::FORMAT_CMYK) ? TYPE_CMYK_8 : TYPE_CMYK_8_REV;
+					outFormat = TYPE_BGR_8;
+					break;
+				case ICCProfileTransform::FORMAT_Lab:
+					hIn = cmsCreateLab4Profile(cmsD50_xyY());
+					inFormat = TYPE_Lab_8;
+					outFormat = TYPE_BGR_8;
+					break;
+				case ICCProfileTransform::FORMAT_LabA:
+					hIn = cmsCreateLab4Profile(cmsD50_xyY());
+					inFormat = TYPE_LabA_8;
+					outFormat = TYPE_BGRA_8;
+					flags |= cmsFLAGS_COPY_ALPHA;
+					break;
+				default:
+					return NULL;
+			}
+			cmsHPROFILE hOut = (outProfile == NULL) ? cmsCreate_sRGBProfile() :
+				cmsOpenProfileFromMem(outProfile->data(), (cmsUInt32Number)outProfile->size());
+			if (hIn != NULL && hOut != NULL) {
+				transform = cmsCreateTransform(hIn, inFormat, hOut, outFormat, INTENT_RELATIVE_COLORIMETRIC, flags);
+			}
+			if (hIn != NULL) cmsCloseProfile(hIn);
+			if (hOut != NULL) cmsCloseProfile(hOut);
+		} catch (...) {
+			transform = NULL;
+		}
+		return transform;
+	}
+}
+
+void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* profile, unsigned int size, PixelFormat format) {
+	if (format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED) {
+		return NULL;
+	}
+	return CreateToRGBTransform(profile, size, format, ICCProfilePtr());
+}
+
 void* ICCProfileTransform::CreateWideGamutTransform(const void* profile, unsigned int size, PixelFormat format) {
 	if (!KeepEmbeddedColorSpace()) {
 		return NULL;
 	}
-	cmsHTRANSFORM transform = NULL;
-	try {
-		ICCProfilePtr wideGamutProfile = GetWideGamutProfile();
-		if (wideGamutProfile == NULL) {
-			return NULL;
-		}
-		cmsUInt32Number inFormat, outFormat;
-		cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION;
-		cmsHPROFILE hIn = NULL;
-		switch (format) {
-			case FORMAT_CMYK:
-			case FORMAT_CMYK_INVERTED:
-				if (profile == NULL || size < 128) return NULL;
-				hIn = cmsOpenProfileFromMem(profile, size);
-				if (hIn != NULL && cmsGetColorSpace(hIn) != cmsSigCmykData) {
-					cmsCloseProfile(hIn);
-					return NULL;
-				}
-				inFormat = (format == FORMAT_CMYK) ? TYPE_CMYK_8 : TYPE_CMYK_8_REV;
-				outFormat = TYPE_BGR_8;
-				break;
-			case FORMAT_Lab:
-				hIn = cmsCreateLab4Profile(cmsD50_xyY());
-				inFormat = TYPE_Lab_8;
-				outFormat = TYPE_BGR_8;
-				break;
-			case FORMAT_LabA:
-				hIn = cmsCreateLab4Profile(cmsD50_xyY());
-				inFormat = TYPE_LabA_8;
-				outFormat = TYPE_BGRA_8;
-				flags |= cmsFLAGS_COPY_ALPHA;
-				break;
-			default:
-				return NULL;
-		}
-		cmsHPROFILE hOut = cmsOpenProfileFromMem(wideGamutProfile->data(), (cmsUInt32Number)wideGamutProfile->size());
-		if (hIn != NULL && hOut != NULL) {
-			transform = cmsCreateTransform(hIn, inFormat, hOut, outFormat, INTENT_RELATIVE_COLORIMETRIC, flags);
-		}
-		if (hIn != NULL) cmsCloseProfile(hIn);
-		if (hOut != NULL) cmsCloseProfile(hOut);
-	} catch (...) {
-		transform = NULL;
-	}
-	return transform;
+	ICCProfilePtr wideGamutProfile = GetWideGamutProfile();
+	return (wideGamutProfile == NULL) ? NULL : CreateToRGBTransform(profile, size, format, wideGamutProfile);
 }
 
 bool ICCProfileTransform::CaptureWideGamutProfile() {
@@ -1272,6 +1355,7 @@ ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() { return ICCProfilePtr()
 CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& /* profile */) { return CString(); }
 bool ICCProfileTransform::IsCMYKProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
+void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 bool ICCProfileTransform::CaptureWideGamutProfile() { return false; }
 std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */, bool* pbSRGB) {
 	if (pbSRGB != NULL) *pbSRGB = false;

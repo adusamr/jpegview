@@ -7,7 +7,20 @@
 #include "MaxImageDef.h"
 #include "Helpers.h"
 
-#define LINEAR_TO_SRGB(rgb) ((rgb) > 0 ? ((rgb) < 255 ? (255.0 * (1.055 * pow((rgb)/255.0, 1.0/2.4) - 0.055)) : 255) : 0)
+// Table of the sRGB encoded values of the linear values 0..255, rounded (all values >= 1 are in the power segment)
+static const unsigned char* GetLinearToSRGBTable() {
+	static unsigned char s_table[256];
+	static volatile bool s_bInitialized = false;
+	if (!s_bInitialized) {
+		s_table[0] = 0;
+		for (int i = 1; i < 256; i++) {
+			double dValue = 255.0 * (1.055 * pow(i / 255.0, 1.0 / 2.4) - 0.055);
+			s_table[i] = (unsigned char)min(255, (int)(dValue + 0.5));
+		}
+		s_bInitialized = true;
+	}
+	return s_table;
+}
 
 void* QoiReaderWriter::ReadImage(int& width,
 	int& height,
@@ -37,12 +50,13 @@ void* QoiReaderWriter::ReadImage(int& width,
 	unsigned char* pPixelData = new(std::nothrow) unsigned char[padded_stride * height];
 	if (pPixelData != NULL) {
 		// Copy from RGB(A) to BGR(A)
+		const unsigned char* pLinearToSRGB = GetLinearToSRGBTable();
 		for (int i = 0; i < size; i += nchannels) {
 			int j = i / decoded_stride * padded_stride + i % decoded_stride;
 			if (desc.colorspace == QOI_LINEAR) {
-				pPixelData[j  ] = (unsigned char)LINEAR_TO_SRGB(pDecodedPixels[i+2]);
-				pPixelData[j+1] = (unsigned char)LINEAR_TO_SRGB(pDecodedPixels[i+1]);
-				pPixelData[j+2] = (unsigned char)LINEAR_TO_SRGB(pDecodedPixels[i  ]);
+				pPixelData[j  ] = pLinearToSRGB[pDecodedPixels[i+2]];
+				pPixelData[j+1] = pLinearToSRGB[pDecodedPixels[i+1]];
+				pPixelData[j+2] = pLinearToSRGB[pDecodedPixels[i  ]];
 			} else {
 				pPixelData[j  ] = pDecodedPixels[i+2];
 				pPixelData[j+1] = pDecodedPixels[i+1];
