@@ -88,17 +88,22 @@ private:
 
 thread_local CScratchBuffers t_scratchBuffers;
 
-// sRGB8_LinRGB12 as float, for lookups with _mm256_i32gather_ps
-struct CLinRGB12FloatLUT {
-	float Values[256];
-	CLinRGB12FloatLUT() {
-		for (int i = 0; i < 256; i++) {
-			Values[i] = (float)sRGB8_LinRGB12[i];
-		}
-	}
-};
-const CLinRGB12FloatLUT s_sRGB8_LinRGB12_Float;
+}
 
+const CToneCurveLUT* CToneCurveLUT::GetSRGB() {
+	static const struct CSRGBToneCurveLUT : CToneCurveLUT {
+		CSRGBToneCurveLUT() {
+			for (int c = 0; c < 3; c++) {
+				for (int i = 0; i < 256; i++) {
+					ToLinear[c][i] = (float)sRGB8_LinRGB12[i];
+				}
+				for (int i = 0; i < 4096; i++) {
+					FromLinear[c][i] = LinRGB12_sRGB8[i];
+				}
+			}
+		}
+	} s_lut;
+	return &s_lut;
 }
 
 CXMMImage::CXMMImage(int nWidth, int nHeight, int padding) {
@@ -114,8 +119,8 @@ CXMMImage::CXMMImage(int nWidth, int nHeight, bool bPadHeight, int padding, bool
 }
 
 //GF: version for f32 SSE & AVX2
-CXMMImage::CXMMImage(int nWidth, int nHeight, int nFirstX, int nLastX, int nFirstY, int nLastY, 
-	const void* pDIB, int nChannels, int padding) {
+CXMMImage::CXMMImage(int nWidth, int nHeight, int nFirstX, int nLastX, int nFirstY, int nLastY,
+	const void* pDIB, int nChannels, int padding, const CToneCurveLUT* pToneCurve) {
 	int nSectionWidth = nLastX - nFirstX + 1;
 	int nSectionHeight = nLastY - nFirstY + 1;
 	Init(nSectionWidth, nSectionHeight, false, padding);
@@ -125,31 +130,7 @@ CXMMImage::CXMMImage(int nWidth, int nHeight, int nFirstX, int nLastX, int nFirs
 		const uint8* pSrc = (uint8*)pDIB + (long long)nFirstY*(long long)nSrcLineWidthPadded + (long long)nFirstX*(long long)nChannels;
 		float* pDst = (float*) m_pMemory;
 		for (int j = 0; j < nSectionHeight; j++) {
-			if (nChannels == 4) {
-				for (int i = 0; i < nSectionWidth; i++) {
-					uint32 sourcePixel = ((uint32*)pSrc)[i];
-					int d = i;
-					uint32 nBlue = sourcePixel & 0xFF;
-					uint32 nGreen = (sourcePixel >> 8) & 0xFF;
-					uint32 nRed = (sourcePixel >> 16) & 0xFF;
-
-					pDst[d] = ((float)sRGB8_LinRGB12[nBlue]);
-					d += m_nPaddedWidth;
-					pDst[d] = ((float)sRGB8_LinRGB12[nGreen]);
-					d += m_nPaddedWidth;
-					pDst[d] = ((float)sRGB8_LinRGB12[nRed]);
-				}
-			} else {
-				for (int i = 0; i < nSectionWidth; i++) {
-					int s = i*3;
-					int d = i;
-					pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s]]);
-					d += m_nPaddedWidth;
-					pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s+1]]);
-					d += m_nPaddedWidth;
-					pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s+2]]);
-				}
-			}
+			ConvertPixels(pDst, pSrc, nChannels, 0, nSectionWidth, CToneCurveLUT::Get(pToneCurve));
 			pDst += 3*m_nPaddedWidth;
 			pSrc += nSrcLineWidthPadded;
 		}
@@ -158,14 +139,17 @@ CXMMImage::CXMMImage(int nWidth, int nHeight, int nFirstX, int nLastX, int nFirs
 	}
 }
 
-void CXMMImage::ConvertLine(int nLine, const uint8* pSrc, int nChannels, int padding) {
+void CXMMImage::ConvertLine(int nLine, const uint8* pSrc, int nChannels, int padding, const CToneCurveLUT* pToneCurve) {
 	float* pDst = GetLine(nLine);
-	ConvertPixels(pDst, pSrc, nChannels, 0, m_nWidth);
+	ConvertPixels(pDst, pSrc, nChannels, 0, m_nWidth, CToneCurveLUT::Get(pToneCurve));
 	ZeroLinePadding(pDst, padding);
 }
 
-void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int padding) {
-	const float* pLUT = s_sRGB8_LinRGB12_Float.Values;
+void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int padding, const CToneCurveLUT* pToneCurve) {
+	const CToneCurveLUT* pTables = CToneCurveLUT::Get(pToneCurve);
+	const float* pLUT0 = pTables->ToLinear[0];
+	const float* pLUT1 = pTables->ToLinear[1];
+	const float* pLUT2 = pTables->ToLinear[2];
 	float* pDst0 = GetLine(nLine);
 	float* pDst1 = pDst0 + m_nPaddedWidth;
 	float* pDst2 = pDst1 + m_nPaddedWidth;
@@ -177,9 +161,9 @@ void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int
 			__m256i ymmIdx0 = _mm256_and_si256(ymmPixels, ymmMask);
 			__m256i ymmIdx1 = _mm256_and_si256(_mm256_srli_epi32(ymmPixels, 8), ymmMask);
 			__m256i ymmIdx2 = _mm256_and_si256(_mm256_srli_epi32(ymmPixels, 16), ymmMask);
-			_mm256_storeu_ps(pDst0 + i, _mm256_i32gather_ps(pLUT, ymmIdx0, 4));
-			_mm256_storeu_ps(pDst1 + i, _mm256_i32gather_ps(pLUT, ymmIdx1, 4));
-			_mm256_storeu_ps(pDst2 + i, _mm256_i32gather_ps(pLUT, ymmIdx2, 4));
+			_mm256_storeu_ps(pDst0 + i, _mm256_i32gather_ps(pLUT0, ymmIdx0, 4));
+			_mm256_storeu_ps(pDst1 + i, _mm256_i32gather_ps(pLUT1, ymmIdx1, 4));
+			_mm256_storeu_ps(pDst2 + i, _mm256_i32gather_ps(pLUT2, ymmIdx2, 4));
 		}
 	} else {
 		// 8 pixels are 24 bytes: bytes 0..15 and 16..23 are loaded separately (no read beyond the 8 pixels),
@@ -196,17 +180,20 @@ void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int
 			__m256i ymmIdx0 = _mm256_cvtepu8_epi32(_mm_or_si128(_mm_shuffle_epi8(xmmLo, xmmLo0), _mm_shuffle_epi8(xmmHi, xmmHi0)));
 			__m256i ymmIdx1 = _mm256_cvtepu8_epi32(_mm_or_si128(_mm_shuffle_epi8(xmmLo, xmmLo1), _mm_shuffle_epi8(xmmHi, xmmHi1)));
 			__m256i ymmIdx2 = _mm256_cvtepu8_epi32(_mm_or_si128(_mm_shuffle_epi8(xmmLo, xmmLo2), _mm_shuffle_epi8(xmmHi, xmmHi2)));
-			_mm256_storeu_ps(pDst0 + i, _mm256_i32gather_ps(pLUT, ymmIdx0, 4));
-			_mm256_storeu_ps(pDst1 + i, _mm256_i32gather_ps(pLUT, ymmIdx1, 4));
-			_mm256_storeu_ps(pDst2 + i, _mm256_i32gather_ps(pLUT, ymmIdx2, 4));
+			_mm256_storeu_ps(pDst0 + i, _mm256_i32gather_ps(pLUT0, ymmIdx0, 4));
+			_mm256_storeu_ps(pDst1 + i, _mm256_i32gather_ps(pLUT1, ymmIdx1, 4));
+			_mm256_storeu_ps(pDst2 + i, _mm256_i32gather_ps(pLUT2, ymmIdx2, 4));
 		}
 	}
-	ConvertPixels(pDst0, pSrc, nChannels, i, m_nWidth);
+	ConvertPixels(pDst0, pSrc, nChannels, i, m_nWidth, pTables);
 	ZeroLinePadding(pDst0, padding);
 }
 
 // Converts the pixels [nFirst, nEnd) of a line, scalar
-void CXMMImage::ConvertPixels(float* pDst, const uint8* pSrc, int nChannels, int nFirst, int nEnd) const {
+void CXMMImage::ConvertPixels(float* pDst, const uint8* pSrc, int nChannels, int nFirst, int nEnd, const CToneCurveLUT* pTables) const {
+	const float* pLUT0 = pTables->ToLinear[0];
+	const float* pLUT1 = pTables->ToLinear[1];
+	const float* pLUT2 = pTables->ToLinear[2];
 	if (nChannels == 4) {
 		for (int i = nFirst; i < nEnd; i++) {
 			uint32 sourcePixel = ((uint32*)pSrc)[i];
@@ -215,21 +202,21 @@ void CXMMImage::ConvertPixels(float* pDst, const uint8* pSrc, int nChannels, int
 			uint32 nGreen = (sourcePixel >> 8) & 0xFF;
 			uint32 nRed = (sourcePixel >> 16) & 0xFF;
 
-			pDst[d] = ((float)sRGB8_LinRGB12[nBlue]);
+			pDst[d] = pLUT0[nBlue];
 			d += m_nPaddedWidth;
-			pDst[d] = ((float)sRGB8_LinRGB12[nGreen]);
+			pDst[d] = pLUT1[nGreen];
 			d += m_nPaddedWidth;
-			pDst[d] = ((float)sRGB8_LinRGB12[nRed]);
+			pDst[d] = pLUT2[nRed];
 		}
 	} else {
 		for (int i = nFirst; i < nEnd; i++) {
 			int s = i*3;
 			int d = i;
-			pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s]]);
+			pDst[d] = pLUT0[pSrc[s]];
 			d += m_nPaddedWidth;
-			pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s+1]]);
+			pDst[d] = pLUT1[pSrc[s+1]];
 			d += m_nPaddedWidth;
-			pDst[d] = ((float)sRGB8_LinRGB12[pSrc[s+2]]);
+			pDst[d] = pLUT2[pSrc[s+2]];
 		}
 	}
 }

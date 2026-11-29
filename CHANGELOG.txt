@@ -8,7 +8,17 @@ New features:
   errors and could cause banding, especially for CMYK and Lab images (wide gamut working space). The image
   adjustments (contrast, brightness, saturation, color balance, auto correction, local density correction, landscape
   mode, unsharp mask) are not available in this mode; Sharpen is. Set PreciseDisplayColors=false to use them.
+- Camera JPEGs shot in Adobe RGB no longer look desaturated: cameras mark Adobe RGB in the EXIF data (color space
+  "uncalibrated" with the interoperability index "R03") instead of embedding a profile, which is now recognized.
+  The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).
+- PNG: the cICP chunk is used (it has priority over the iCCP profile, as in the PNG 3rd edition), and the gAMA and
+  cHRM chunks of images without ICC profile. gAMA 1/2.2 without other color information is treated as sRGB, as
+  browsers do. Needs UseEmbeddedColorProfiles=true.
 Changes:
+- Images with an embedded profile whose tone curve is not the sRGB curve (e.g. Adobe RGB, ProPhoto RGB, linear) are
+  no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
+  linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded
+  once less, and at 100% zoom they are shown exactly as stored (converted to the display only).
 - IntermediateDownsampling (cached half size image for strong downscaling) is now off by default: the first display
   of large images is faster without it. It is never used with PreciseDisplayColors=true, as the half size image is
   stored with 8 bit and would add a rounding step.

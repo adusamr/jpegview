@@ -7,13 +7,17 @@ class TurboJpeg
 {
 public:
 	// Returns data in the form BGRBGR**********BGR000 where the zeros are padding to 4 byte boundary
+	// An embedded ICC profile is applied (or kept with the image, see ICCProfileTransform::CreateTransform()). Without
+	// embedded profile, the Adobe RGB profile is used if the EXIF data marks the image as Adobe RGB (see
+	// CEXIFReader::IsAdobeRGB()) or bAdobeRGB is true, and UseEmbeddedColorProfiles is on.
 	static void * ReadImage(int &width,   // width of the image loaded.
 						 int &height,  // height of the image loaded.
 						 int &bpp,     // BYTES (not bits) PER PIXEL.
 						 TJSAMP &chromoSubsampling, // chromo subsampling of image
 						 bool &outOfMemory, // set to true when no memory to read image
 						 const void *buffer, // memory address containing jpeg compressed data.
-						 int sizebytes); // size of jpeg compressed data.
+						 int sizebytes, // size of jpeg compressed data.
+						 bool bAdobeRGB = false); // image known to be Adobe RGB (e.g. preview of a RAW file shot in Adobe RGB)
 
 	// Reads a CMYK (or YCCK) JPEG and converts it with the given lcms2 transform from CMYK to BGR
 	// (see ICCProfileTransform::CreateWideGamutTransform()). Returns data in the same form as ReadImage() with 3 bytes per pixel,

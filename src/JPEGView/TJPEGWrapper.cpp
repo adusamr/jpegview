@@ -4,6 +4,21 @@
 #include "libjpeg-turbo\include\turbojpeg.h"
 #include "MaxImageDef.h"
 #include "ICCProfileTransform.h"
+#include "ImageProcessingTypes.h"
+#include "Helpers.h"
+#include "EXIFReader.h"
+#include "SettingsProvider.h"
+
+// True if the EXIF data of the JPEG marks it as Adobe RGB, see CEXIFReader::IsAdobeRGB()
+static bool IsMarkedAsAdobeRGB(const void* buffer, int sizebytes) {
+	unsigned char* pEXIF = (unsigned char*)Helpers::FindEXIFBlock((void*)buffer, sizebytes);
+	if (pEXIF == NULL) {
+		return false;
+	}
+	// FindEXIFBlock() checked that the segment is inside the buffer
+	CEXIFReader exif(pEXIF, pEXIF[2] * 256 + pEXIF[3] + 2, IF_JPEG);
+	return exif.IsAdobeRGB();
+}
 
 void * TurboJpeg::ReadImage(int &width,
 					   int &height,
@@ -11,7 +26,8 @@ void * TurboJpeg::ReadImage(int &width,
 					   TJSAMP &chromoSubsampling,
 					   bool &outOfMemory,
 					   const void *buffer,
-					   int sizebytes)
+					   int sizebytes,
+					   bool bAdobeRGB)
 {
 	outOfMemory = false;
 	width = height = 0;
@@ -49,6 +65,17 @@ void * TurboJpeg::ReadImage(int &width,
 							ICCProfileTransform::DeleteTransform(transform);
 						}
 					tj3Free(iccBuf);
+					} else if (CSettingsProvider::This().UseEmbeddedColorProfiles() && (bAdobeRGB || IsMarkedAsAdobeRGB(buffer, sizebytes))) {
+						// No embedded profile, but Adobe RGB: cameras mark it in the EXIF data instead of embedding a profile
+						ICCProfilePtr adobeRGB = ICCProfileTransform::GetAdobeRGBProfile();
+						if (adobeRGB != NULL) {
+							// converts to sRGB, or keeps the profile with the image (then NULL is returned)
+							void* transform = ICCProfileTransform::CreateTransform(adobeRGB->data(), (unsigned int)adobeRGB->size(), ICCProfileTransform::FORMAT_BGR);
+							if (transform != NULL) {
+								ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, width, height, TJPAD(width * 3));
+								ICCProfileTransform::DeleteTransform(transform);
+							}
+						}
 					}
 				}
 			} else {

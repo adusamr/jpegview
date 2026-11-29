@@ -245,7 +245,9 @@ public:
 	// All DIBs returned by this class are then in this color space and must be converted when they leave JPEGView
 	// (ICCProfileTransform::ConvertToSRGB()) or are painted (CDisplayColorDIBCache).
 	const ICCProfilePtr& GetICCProfile() const { return m_pICCProfile; }
-	void SetICCProfile(const ICCProfilePtr& profile) { m_pICCProfile = profile; }
+	// Also sets the lookup tables of the high quality resampling filter for the tone curves of the profile
+	// (ICCProfileTransform::GetToneCurveLUT(), NULL for the sRGB tone curve)
+	void SetICCProfile(const ICCProfilePtr& profile) { m_pICCProfile = profile; m_pToneCurveLUT = ICCProfileTransform::GetToneCurveLUT(profile); }
 
 	// Gets the image processing flags as set as default (may varies from file to file)
 	EProcessingFlags GetInitialProcessFlags() const { return m_eProcFlagsInitial; }
@@ -419,6 +421,7 @@ private:
 	void* m_pLastDIB; // one of the pointers above
 	unsigned int m_nDIBGeneration; // see DIBGeneration()
 	ICCProfilePtr m_pICCProfile; // see GetICCProfile()
+	ToneCurveLUTPtr m_pToneCurveLUT; // see SetICCProfile(), NULL for the sRGB tone curve
 	bool m_bDIBRecomputed; // set when the content of the cached DIBs changed since the last generation update
 	// Transform m_pDIBPixels (and m_pDIBPixelsLUTProcessed) were converted to the display with by the resampler,
 	// empty if they are in the color space of the image (see IsDIBDisplayEncoded())

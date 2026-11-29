@@ -299,6 +299,7 @@ CEXIFReader::CEXIFReader(void* pApp1Block, int nBlockSize, EImageFormat eImageFo
 	m_pLatitude = NULL;
 	m_pLongitude = NULL;
 	m_dAltitude = UNKNOWN_DOUBLE_VALUE;
+	m_nColorSpace = 0;
 
 	m_pApp1 = (uint8*)pApp1Block;
 	// APP1 marker (2) + length (2) + "Exif\0\0" (6) + TIFF header (8)
@@ -404,6 +405,23 @@ CEXIFReader::CEXIFReader(void* pApp1Block, int nBlockSize, EImageFormat eImageFo
 		return;
 	}
 	uint8* pLastEXIF = pEXIFIFD + nNumTags*12;
+
+	// Color space (1 = sRGB, 0xFFFF = uncalibrated) and the interoperability index ("R98" = sRGB, "R03" = Adobe RGB),
+	// see IsAdobeRGB()
+	uint8* pTagColorSpace = FindTag(pEXIFIFD, pLastEXIF, 0xA001, bLittleEndian);
+	m_nColorSpace = ReadShortTag(pTagColorSpace, bLittleEndian);
+	uint8* pTagInteropIFD = FindTag(pEXIFIFD, pLastEXIF, 0xA005, bLittleEndian);
+	const uint32 nOffsetInterop = ReadLongTag(pTagInteropIFD, bLittleEndian);
+	if (nOffsetInterop != 0 && tiff.Contains(nOffsetInterop, 2)) {
+		uint8* pInteropIFD = tiff.p + nOffsetInterop;
+		uint16 nNumInteropTags = ReadUShort(pInteropIFD, bLittleEndian);
+		pInteropIFD += 2;
+		if (tiff.Contains((uint64_t)nOffsetInterop + 2, (uint64_t)nNumInteropTags * 12)) {
+			uint8* pTagInteropIndex = FindTag(pInteropIFD, pInteropIFD + nNumInteropTags * 12, 0x0001, bLittleEndian);
+			ReadStringTag(m_sInteropIndex, pTagInteropIndex, tiff, bLittleEndian, false, 16);
+		}
+	}
+
 	uint8* pTagAcquisitionDate = FindTag(pEXIFIFD, pLastEXIF, 0x9003, bLittleEndian);
 	CString sAcqDate;
 	ReadStringTag(sAcqDate, pTagAcquisitionDate, tiff, bLittleEndian);

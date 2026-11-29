@@ -519,6 +519,7 @@
     <ClInclude Include="TiltCorrectionPanelCtl.h" />
     <ClInclude Include="TimerEventIDs.h" />
     <ClInclude Include="TJPEGWrapper.h" />
+    <ClInclude Include="ToneCurveLUT.h" />
     <ClInclude Include="TransformPanel.h" />
     <ClInclude Include="TransformPanelCtl.h" />
     <ClInclude Include="UnsharpMaskPanel.h" />

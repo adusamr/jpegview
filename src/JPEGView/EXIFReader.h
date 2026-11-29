@@ -85,6 +85,9 @@ public:
 	// ISO speed value
 	int GetISOSpeed() { return m_nISOSpeed; }
 	bool GetISOSpeedPresent() { return m_nISOSpeed > 0; }
+	// True if the EXIF data marks the image as Adobe RGB (1998) instead of embedding an ICC profile, as cameras do:
+	// color space "uncalibrated" with the interoperability index "R03" (DCF), or the non-standard color space value 2
+	bool IsAdobeRGB() const { return m_nColorSpace == 2 || (m_nColorSpace == 0xFFFF && m_sInteropIndex == _T("R03")); }
 	// Image orientation as detected by sensor, coding according EXIF standard (thus no angle in degrees)
 	int GetImageOrientation() { return m_nImageOrientation; }
 	bool ImageOrientationPresent() { return m_nImageOrientation > 0; }
@@ -130,6 +133,8 @@ private:
 	double m_dFocalLength;
 	double m_dFNumber;
 	int m_nISOSpeed;
+	unsigned short m_nColorSpace; // EXIF ColorSpace tag, 0 if not present
+	CString m_sInteropIndex; // EXIF InteroperabilityIndex, e.g. "R98" or "R03"
 	int m_nImageOrientation;
 	bool m_bHasJPEGCompressedThumbnail;
 	int m_nThumbWidth;

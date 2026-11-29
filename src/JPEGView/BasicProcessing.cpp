@@ -9,7 +9,6 @@
 #include <functional>
 #include <vector>
 #include <immintrin.h>
-#include "LookupTables.h"	// needed for LinRGB12_sRGB8[4096]
 #include "ICCProfileTransform.h" // CDisplayRenderTransform
 
 // This macro allows for aligned definition of a 16 byte value with initialization of the 8 components
@@ -30,16 +29,17 @@ static TCHAR s_TimingInfo[256];
 
 static void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pIJLPixels, int nChannels, double dSharpen,
-	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform);
+	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+	const CToneCurveLUT* pToneCurve);
 
 // AVX2: resamples one slice of the target image (down- and upsampling), see the implementation
 static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter, uint8* pTarget,
-	const CDisplayRenderTransform* pDisplayTransform);
+	const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve);
 
 static void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pIJLPixels, int nChannels, bool bSSE,
-	uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform);
+	uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve);
 
 static void* ApplyLDC32bpp_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize dibSize,
 	CSize ldcMapSize, const void* pDIBPixels, const int32* pSatLUTs, const uint8* pLUT, const uint8* pLDCMap,
@@ -75,13 +75,14 @@ public:
 	CRequestUpDownSampling(const void* pSourcePixels, CSize sourceSize, void* pTargetPixels,
 		CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 		int nChannels, double dSharpen, EFilterType eFilter, CBasicProcessing::SIMDArchitecture simd,
-		const CDisplayRenderTransform* pDisplayTransform)
+		const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve)
 		: CProcessingRequest(pSourcePixels, sourceSize, pTargetPixels, fullTargetSize, fullTargetOffset, clippedTargetSize) {
 		Channels = nChannels;
 		Sharpen = dSharpen;
 		Filter = eFilter;
 		SIMD = simd;
 		DisplayTransform = pDisplayTransform;
+		ToneCurve = CToneCurveLUT::Get(pToneCurve);
 		//StripPadding = (simd == CBasicProcessing::AVX2) ? 16 : 8; // important to set for AVX
 		// For linear processing, we use double the data size, so can process only half as many pixels at once, so one strip can only be half the height of vanilla JpegView.
 		// (All slices must have a height dividable by 'StripPadding', except the last one)
@@ -100,7 +101,7 @@ public:
 			CSize(ClippedTargetSize.cx, sizeY),
 			SourceSize, SourcePixels,
 			Channels, Sharpen, Filter,
-			(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform);
+			(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 	}
 
 	// SSE/MMX only
@@ -111,7 +112,7 @@ public:
 				CSize(ClippedTargetSize.cx, sizeY),
 				SourceSize, SourcePixels,
 				Channels, SIMD == CBasicProcessing::SSE,
-				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform);
+				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 		} else
 			return NULL != SampleDown_HQ_MMX_SSE_Core(FullTargetSize,
 				CPoint(FullTargetOffset.x, FullTargetOffset.y + offsetY),
@@ -119,14 +120,15 @@ public:
 				SourceSize, SourcePixels,
 				Channels, Sharpen,
 				Filter, SIMD == CBasicProcessing::SSE,
-				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform);
+				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 	}
 
 	int Channels;
 	double Sharpen;
 	EFilterType Filter;
 	CBasicProcessing::SIMDArchitecture SIMD;
-	const CDisplayRenderTransform* DisplayTransform; // NULL: output encoded with the sRGB tone curve
+	const CDisplayRenderTransform* DisplayTransform; // NULL: output encoded with ToneCurve
+	const CToneCurveLUT* ToneCurve; // tables between the 8 bit values of the image and linear light, never NULL
 };
 
 class CRequestLDC : public CProcessingRequest {
@@ -1898,24 +1900,27 @@ inline static const float* RotateLine(const float* pSource, float* pTarget, int 
 	return pSource;
 }
 
-inline static const float* RotateLineToDIB_1(const float* pSource, uint8* pTarget, int nIncTargetLine, int simdPixelsPerRegister) {
+// pLUT: table linear 12 bit -> 8 bit of the channel (CToneCurveLUT::FromLinear)
+inline static const float* RotateLineToDIB_1(const float* pSource, uint8* pTarget, int nIncTargetLine, int simdPixelsPerRegister,
+	const unsigned int* pLUT) {
 
 	for (int i = 0; i < simdPixelsPerRegister - 1; i++)
 	{
-		*((uint8*)pTarget) = LinRGB12_sRGB8[(INT)(*pSource)]; pSource++;  pTarget += nIncTargetLine;
+		*((uint8*)pTarget) = (uint8)pLUT[(INT)(*pSource)]; pSource++;  pTarget += nIncTargetLine;
 	}
-	*((uint8*)pTarget) = LinRGB12_sRGB8[(INT)(*pSource)]; pSource++;
+	*((uint8*)pTarget) = (uint8)pLUT[(INT)(*pSource)]; pSource++;
 
 	return pSource;
 }
 
-inline static const float* RotateLineToDIB(const float* pSource, uint8* pTarget, int nIncTargetLine, int simdPixelsPerRegister) {
+inline static const float* RotateLineToDIB(const float* pSource, uint8* pTarget, int nIncTargetLine, int simdPixelsPerRegister,
+	const unsigned int* pLUT) {
 
 	for (int i = 0; i < simdPixelsPerRegister - 1; i++)
 	{
-		*pTarget = LinRGB12_sRGB8[(INT)(*pSource++)]; pTarget += nIncTargetLine;
+		*pTarget = (uint8)pLUT[(INT)(*pSource++)]; pTarget += nIncTargetLine;
 	}
-	*pTarget = LinRGB12_sRGB8[(INT)(*pSource++)];
+	*pTarget = (uint8)pLUT[(INT)(*pSource++)];
 
 	return pSource;
 }
@@ -1957,10 +1962,10 @@ static void RotateBlock(const float* pSrc, float* pTgt, int nWidth, int nHeight,
 	}
 }
 
-// Same as above, directly rotates into a 32 bpp DIB
+// Same as above, directly rotates into a 32 bpp DIB, the linear values are converted to 8 bit with the tables of pTables
 static void RotateBlockToDIB(const float* pSrc, uint8* pTgt, int nWidth, int nHeight,
 							 int nXStart, int nYStart, int nBlockWidth, int nBlockHeight,
-							 int simdPixelsPerRegister) {
+							 int simdPixelsPerRegister, const CToneCurveLUT* pTables) {
 	int nPaddedWidth = Helpers::DoPadding(nWidth, simdPixelsPerRegister);
 	int nPaddedHeight = Helpers::DoPadding(nHeight, simdPixelsPerRegister);
 	int nIncTargetLine = nHeight * 4;
@@ -1973,11 +1978,11 @@ static void RotateBlockToDIB(const float* pSrc, uint8* pTgt, int nWidth, int nHe
 
 	for (int i = 0; i < nBlockHeight; i++) {
 		for (int j = 0; j < nLoopX; j++) {
-			pSource = RotateLineToDIB_1(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister);
+			pSource = RotateLineToDIB_1(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister, pTables->FromLinear[0]);
 			pTarget++;
-			pSource = RotateLineToDIB(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister);
+			pSource = RotateLineToDIB(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister, pTables->FromLinear[1]);
 			pTarget++;
-			pSource = RotateLineToDIB(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister);
+			pSource = RotateLineToDIB(pSource, pTarget, nIncTargetLine, simdPixelsPerRegister, pTables->FromLinear[2]);
 			pTarget += nTargetIncrement;
 		}
 		pStartYPtr += 4;
@@ -2017,8 +2022,8 @@ static CXMMImage* Rotate(const CXMMImage* pSourceImg, int simdPixelsPerRegister)
 	return targetImage;
 }
 
-// RotateFlip the source image by 90 deg and return rotated image as 32 bpp DIB
-static void* RotateToDIB(const CXMMImage* pSourceImg, int simdPixelsPerRegister, uint8* pTarget = NULL) {
+// RotateFlip the source image by 90 deg and return rotated image as 32 bpp DIB (linear 12 bit -> 8 bit with pTables)
+static void* RotateToDIB(const CXMMImage* pSourceImg, int simdPixelsPerRegister, uint8* pTarget, const CToneCurveLUT* pTables) {
 
 	const float* pSource = (const float*) pSourceImg->AlignedPtr();
 	if (pTarget == NULL) {
@@ -2035,7 +2040,7 @@ static void* RotateToDIB(const CXMMImage* pSourceImg, int simdPixelsPerRegister,
 				nX, nY, 
 				min(cnBlockSize, pSourceImg->GetPaddedWidth() - nX),  // !! here we need to use the padded width
 				min(cnBlockSize, pSourceImg->GetHeight() - nY),
-				simdPixelsPerRegister);
+				simdPixelsPerRegister, pTables);
 
 			nX += cnBlockSize;
 		}
@@ -2046,7 +2051,7 @@ static void* RotateToDIB(const CXMMImage* pSourceImg, int simdPixelsPerRegister,
 }
 
 // Same as RotateToDIB() with simdPixelsPerRegister = 4, but the filtered linear light values (not rounded) are converted
-// with the display transform (PreciseDisplayColors=true) instead of the LinRGB12_sRGB8 table.
+// with the display transform (PreciseDisplayColors=true) instead of the CToneCurveLUT::FromLinear tables.
 // Line j of the source holds target column j in block layout (4 x channel 0, 4 x channel 1, 4 x channel 2, next 4 pixels).
 static void* RotateToDIBDisplay(const CXMMImage* pSourceImg, const CDisplayRenderTransform* pDisplayTransform, uint8* pTarget) {
 	const int nTargetWidth = pSourceImg->GetHeight();
@@ -2515,7 +2520,8 @@ FilterKernelLoop:
 
 void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen,
-	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform) {
+	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+	const CToneCurveLUT* pToneCurve) {
 
 	CAutoXMMFilter filterY(sourceSize.cy, fullTargetSize.cy, dSharpen, eFilter);
 	const XMMFilterKernelBlock& kernelsY = filterY.Kernels();
@@ -2544,7 +2550,7 @@ void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, 
 
 	// Resize Y
 	double t1 = Helpers::GetExactTickCount();
-	CXMMImage* pImage1 = new CXMMImage(sourceSize.cx, sourceSize.cy, nFirstX, nLastX, nFirstY, nLastY, pPixels, nChannels, 4);
+	CXMMImage* pImage1 = new CXMMImage(sourceSize.cx, sourceSize.cy, nFirstX, nLastX, nFirstY, nLastY, pPixels, nChannels, 4, pToneCurve);
 	if (pImage1->AlignedPtr() == NULL) {
 		delete pImage1;
 		return NULL;
@@ -2566,7 +2572,7 @@ void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, 
 	if (pImage4 == NULL) return NULL;
 	double t5 = Helpers::GetExactTickCount();
 	// Rotate back
-	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget);
+	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
 	double t6 = Helpers::GetExactTickCount();
 
 	delete pImage4;
@@ -2577,7 +2583,8 @@ void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, 
 }
 
 void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-	CSize sourceSize, const void* pPixels, int nChannels, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform) {
+	CSize sourceSize, const void* pPixels, int nChannels, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+	const CToneCurveLUT* pToneCurve) {
 	int nTargetWidth = clippedTargetSize.cx;
 	int nTargetHeight = clippedTargetSize.cy;
 	int nSourceWidth = sourceSize.cx;
@@ -2604,7 +2611,7 @@ void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CS
 	const XMMFilterKernelBlock& kernelsX = filterX.Kernels();
 
 	// Resize Y
-	CXMMImage* pImage1 = new CXMMImage(nSourceWidth, nSourceHeight, nFirstX, nLastX, nFirstY, nLastY, pPixels, nChannels, 4);
+	CXMMImage* pImage1 = new CXMMImage(nSourceWidth, nSourceHeight, nFirstX, nLastX, nFirstY, nLastY, pPixels, nChannels, 4, pToneCurve);
 	if (pImage1->AlignedPtr() == NULL) {
 		delete pImage1;
 		return NULL;
@@ -2618,7 +2625,7 @@ void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CS
 	CXMMImage* pImage4 = ApplyFilter_SSE(pImage3->GetHeight(), nTargetWidth, nTargetHeight, nStartX, 0, nIncrementX, kernelsX, nFilterOffsetX, pImage3, pDisplayTransform == NULL);
 	delete pImage3;
 	if (pImage4 == NULL) return NULL;
-	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget);
+	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
 	delete pImage4;
 	
 	return pTargetDIB;
@@ -2670,18 +2677,6 @@ static __m256* FilterLine_AVX(const float* const* ppLines, int nFilterLen, const
 	return pDestination;
 }
 
-// LinRGB12_sRGB8 widened to 32 bit, for lookups with _mm256_i32gather_epi32
-static const uint32* GetLinRGB12_sRGB8_32() {
-	static const struct CLUT32 {
-		uint32 Values[4096];
-		CLUT32() {
-			for (int i = 0; i < 4096; i++) {
-				Values[i] = LinRGB12_sRGB8[i];
-			}
-		}
-	} lut;
-	return lut.Values;
-}
 
 // Transposes the 8x8 matrix of 32 bit elements in r (r[i] is row i)
 static inline void Transpose8x8_AVX(__m256 r[8]) {
@@ -2754,20 +2749,23 @@ static CXMMImage* Rotate_AVX(const CXMMImage* pSourceImg) {
 // Horizontal filter on the rotated strip directly into the target DIB (AVX). Replaces the former horizontal
 // filter pass with rounding followed by RotateToDIB, with the same arithmetic, thus same results.
 // pSourceImg: rotated strip, line j holds source column j (relative to the first converted column), nStripLines values
-// per channel. For each step, 8 target columns x 8 strip lines are filtered in registers, converted to sRGB 8 bit
+// per channel. For each step, 8 target columns x 8 strip lines are filtered in registers, converted to 8 bit (pTables)
 // and transposed, then 8 pixels are written per target line.
 // nStartX_FP, nIncrementX_FP: 16.16 fixed point position of the first target column and increment
 // nFilterOffset: index of the first target column in filter.Indices
 // pTarget: first pixel of the strip in the target DIB (nTargetWidth pixels are written per line),
 // nTargetStride: pixels per line of the target DIB
-// pDisplayTransform: if not NULL, the filtered values are converted with it instead of with the LinRGB12_sRGB8 table
+// pDisplayTransform: if not NULL, the filtered values are converted with it instead of with the tables of pTables
 // (PreciseDisplayColors=true): they are clamped to [0, 4095] and scaled to [0, 1], but not rounded, collected in
 // pFloatLines (nStripLines lines of nTargetWidth B, G, R floats) and converted line by line at the end.
 static void FilterToDIB_AVX(const CXMMImage* pSourceImg, int nTargetWidth, int nStripLines,
 	int nStartX_FP, int nIncrementX_FP, const AVXFilterKernelBlock& filter, int nFilterOffset,
-	uint8* pTarget, int nTargetStride, const CDisplayRenderTransform* pDisplayTransform, float* pFloatLines) {
+	uint8* pTarget, int nTargetStride, const CDisplayRenderTransform* pDisplayTransform, float* pFloatLines,
+	const CToneCurveLUT* pTables) {
 
-	const uint32* pLUT = GetLinRGB12_sRGB8_32();
+	const int* pLUT0 = (const int*)pTables->FromLinear[0];
+	const int* pLUT1 = (const int*)pTables->FromLinear[1];
+	const int* pLUT2 = (const int*)pTables->FromLinear[2];
 	const int nChannelLen = pSourceImg->GetPaddedWidth();
 	const int nLineLen = 3 * nChannelLen;
 	const int nNumberOfBlocks = (nStripLines + 7) >> 3;
@@ -2822,14 +2820,14 @@ static void FilterToDIB_AVX(const CXMMImage* pSourceImg, int nTargetWidth, int n
 					}
 					continue;
 				}
-				// Clamping [0, 4095] and rounding, then 12 bit linear -> 8 bit sRGB
+				// Clamping [0, 4095] and rounding, then 12 bit linear -> 8 bit
 				ymmR = _mm256_round_ps(_mm256_min_ps(_mm256_max_ps(ymmR, ymmZero), ymmMax), _MM_FROUND_TO_NEAREST_INT);
 				ymmG = _mm256_round_ps(_mm256_min_ps(_mm256_max_ps(ymmG, ymmZero), ymmMax), _MM_FROUND_TO_NEAREST_INT);
 				ymmB = _mm256_round_ps(_mm256_min_ps(_mm256_max_ps(ymmB, ymmZero), ymmMax), _MM_FROUND_TO_NEAREST_INT);
 				// (channel order of the source is B, G, R, the variable names are historical)
-				__m256i ymmC0 = _mm256_i32gather_epi32((const int*)pLUT, _mm256_cvtps_epi32(ymmR), 4);
-				__m256i ymmC1 = _mm256_i32gather_epi32((const int*)pLUT, _mm256_cvtps_epi32(ymmG), 4);
-				__m256i ymmC2 = _mm256_i32gather_epi32((const int*)pLUT, _mm256_cvtps_epi32(ymmB), 4);
+				__m256i ymmC0 = _mm256_i32gather_epi32(pLUT0, _mm256_cvtps_epi32(ymmR), 4);
+				__m256i ymmC1 = _mm256_i32gather_epi32(pLUT1, _mm256_cvtps_epi32(ymmG), 4);
+				__m256i ymmC2 = _mm256_i32gather_epi32(pLUT2, _mm256_cvtps_epi32(ymmB), 4);
 				__m256i ymmPixel = _mm256_or_si256(_mm256_or_si256(ymmC0, _mm256_slli_epi32(ymmC1, 8)),
 												   _mm256_or_si256(_mm256_slli_epi32(ymmC2, 16), ymmAlpha));
 				ymmPixels[c] = _mm256_castsi256_ps(ymmPixel);
@@ -2920,7 +2918,7 @@ static int MaxFilterLen(const AVXFilterKernelBlock& kernels, int nFirstLine, int
 static bool SampleTile_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, EFilterType eFilter,
 	const AVXFilterKernelBlock& kernelsX, const AVXFilterKernelBlock& kernelsY, uint8* pTarget, int nTargetStride,
-	const CDisplayRenderTransform* pDisplayTransform) {
+	const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
 
 	bool bUpsampling = (eFilter == Filter_Upsampling_Bicubic);
 
@@ -2993,7 +2991,7 @@ static bool SampleTile_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSi
 			}
 			nNextLine = max(nNextLine, nFirstLine);
 			while (nNextLine < nEndLine) {
-				ring.ConvertLine_AVX(nNextLine % nRingLines, pSrcFirstColumn + (long long)nNextLine * nSrcLineWidthPadded, nChannels, 8);
+				ring.ConvertLine_AVX(nNextLine % nRingLines, pSrcFirstColumn + (long long)nNextLine * nSrcLineWidthPadded, nChannels, 8, pToneCurve);
 				nNextLine++;
 			}
 			for (int i = 0; i < pKernel->FilterLen; i++) {
@@ -3011,7 +3009,7 @@ static bool SampleTile_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSi
 		// Resize X directly into the target DIB
 		FilterToDIB_AVX(pImage3, clippedTargetSize.cx, nStripSize, nStartX, nIncrementX, kernelsX, fullTargetOffset.x,
 						pTarget + (size_t)nTargetStride * 4 * nStripStart, nTargetStride,
-						pDisplayTransform, floatLines.empty() ? NULL : floatLines.data());
+						pDisplayTransform, floatLines.empty() ? NULL : floatLines.data(), pToneCurve);
 		delete pImage3;
 	}
 
@@ -3028,7 +3026,7 @@ static bool SampleTile_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSi
 // L3 share of a thread instead (L3 / threads / 2), with tiles between MIN_TILE_WIDTH and MIN_L2_TILE_WIDTH.
 static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter, uint8* pTarget,
-	const CDisplayRenderTransform* pDisplayTransform) {
+	const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
 
 	CAutoAVXFilter filterY(sourceSize.cy, fullTargetSize.cy, dSharpen, eFilter);
 	const AVXFilterKernelBlock& kernelsY = filterY.Kernels();
@@ -3058,7 +3056,7 @@ static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CS
 		int nTileSize = min(nTileWidth, clippedTargetSize.cx - nTileStart);
 		if (!SampleTile_HQ_AVX(fullTargetSize, CPoint(fullTargetOffset.x + nTileStart, fullTargetOffset.y),
 							   CSize(nTileSize, clippedTargetSize.cy), sourceSize, pPixels, nChannels, eFilter,
-							   kernelsX, kernelsY, pTarget + (size_t)nTileStart * 4, clippedTargetSize.cx, pDisplayTransform)) {
+							   kernelsX, kernelsY, pTarget + (size_t)nTileStart * 4, clippedTargetSize.cx, pDisplayTransform, pToneCurve)) {
 			return false;
 		}
 	}
@@ -3069,7 +3067,7 @@ static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CS
 
 static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter, uint8* pTarget,
-	const CDisplayRenderTransform* pDisplayTransform) {
+	const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
 	return false;
 }
 
@@ -3078,7 +3076,7 @@ static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CS
 
 void* CBasicProcessing::SampleDown_HQ_SIMD(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen,
-	EFilterType eFilter, SIMDArchitecture simd, const CDisplayRenderTransform* pDisplayTransform) {
+	EFilterType eFilter, SIMDArchitecture simd, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
 	if (pPixels == NULL || clippedTargetSize.cx <= 0 || clippedTargetSize.cy <= 0) {
 		return NULL;
 	}
@@ -3088,14 +3086,15 @@ void* CBasicProcessing::SampleDown_HQ_SIMD(CSize fullTargetSize, CPoint fullTarg
 	CProcessingThreadPool& threadPool = CProcessingThreadPool::This();
 	CRequestUpDownSampling request(pPixels, sourceSize,
 		pTarget, fullTargetSize, fullTargetOffset, clippedTargetSize,
-		nChannels, dSharpen, eFilter, simd, pDisplayTransform);
+		nChannels, dSharpen, eFilter, simd, pDisplayTransform, pToneCurve);
 	bool bSuccess = threadPool.Process(&request);
 
 	return bSuccess ? pTarget : NULL;
 }
 
 void* CBasicProcessing::SampleUp_HQ_SIMD(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-	CSize sourceSize, const void* pPixels, int nChannels, SIMDArchitecture simd, const CDisplayRenderTransform* pDisplayTransform) {
+	CSize sourceSize, const void* pPixels, int nChannels, SIMDArchitecture simd, const CDisplayRenderTransform* pDisplayTransform,
+	const CToneCurveLUT* pToneCurve) {
 	if (pPixels == NULL || fullTargetSize.cx < 2 || fullTargetSize.cy < 2 || clippedTargetSize.cx <= 0 || clippedTargetSize.cy <= 0) {
 		return NULL;
 	}
@@ -3105,7 +3104,7 @@ void* CBasicProcessing::SampleUp_HQ_SIMD(CSize fullTargetSize, CPoint fullTarget
 	CProcessingThreadPool& threadPool = CProcessingThreadPool::This();
 	CRequestUpDownSampling request(pPixels, sourceSize,
 		pTarget, fullTargetSize, fullTargetOffset, clippedTargetSize,
-		nChannels, 0.0, Filter_Upsampling_Bicubic, simd, pDisplayTransform);
+		nChannels, 0.0, Filter_Upsampling_Bicubic, simd, pDisplayTransform, pToneCurve);
 	bool bSuccess = threadPool.Process(&request);
 
 	return bSuccess ? pTarget : NULL;

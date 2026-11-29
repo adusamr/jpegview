@@ -417,11 +417,6 @@ namespace {
 		return nType;
 	}
 
-	// True if the profile is a matrix/TRC RGB profile whose tone curves differ from the sRGB tone curve
-	// (see ICCProfileTransform::ReencodeToSRGBToneCurve())
-	bool NeedsSRGBToneCurveVariant(cmsHPROFILE hProfile) {
-		return GetMatrixShaperToneCurveType(hProfile) == 2;
-	}
 
 	// Creates a matrix/TRC profile with the colorants, white point, chromatic adaptation, version and device class of
 	// the given matrix/TRC profile, but with the given tone curve (takes ownership of curve) for all channels. So it has
@@ -474,48 +469,42 @@ namespace {
 		return data;
 	}
 
-	// Cache for GetSRGBToneCurveVariant(), so that the frames of an animation and images with the same profile share
-	// the variant (and its display transform). The last entry is the most recently used one.
-	std::mutex s_variantCacheMutex;
-	std::vector<std::pair<ICCProfilePtr, ICCProfilePtr>> s_variantCache; // embedded profile -> variant, empty if not needed
-	const size_t VARIANT_CACHE_SIZE = 8;
-
-	// Gets the sRGB tone curve variant of the embedded profile (see CreateSRGBToneCurveVariant()),
-	// or an empty pointer if the profile does not need one or it cannot be created
-	ICCProfilePtr GetSRGBToneCurveVariant(const ICCProfilePtr& profile) {
-		{
-			std::lock_guard<std::mutex> lock(s_variantCacheMutex);
-			for (size_t i = 0; i < s_variantCache.size(); i++) {
-				if (s_variantCache[i].first == profile || *s_variantCache[i].first == *profile) {
-					std::pair<ICCProfilePtr, ICCProfilePtr> entry = s_variantCache[i];
-					s_variantCache.erase(s_variantCache.begin() + i);
-					s_variantCache.push_back(entry);
-					return entry.second;
-				}
-			}
-		}
-		ICCProfilePtr variant;
-		try {
-			cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
-			if (hProfile != NULL) {
-				if (NeedsSRGBToneCurveVariant(hProfile)) {
-					std::vector<unsigned char> data = CreateToneCurveVariant(hProfile, CreateSRGBToneCurve(), _T(" (sRGB tone curve)"));
-					if (!data.empty()) {
-						variant = std::make_shared<const std::vector<unsigned char>>(std::move(data));
-					}
-				}
-				cmsCloseProfile(hProfile);
-			}
-		} catch (...) {
-			variant.reset();
-		}
-		std::lock_guard<std::mutex> lock(s_variantCacheMutex);
-		if (s_variantCache.size() >= VARIANT_CACHE_SIZE) {
-			s_variantCache.erase(s_variantCache.begin());
-		}
-		s_variantCache.push_back(std::make_pair(profile, variant));
-		return variant;
+	inline float Clamp01(float f) {
+		return (f > 0.0f) ? ((f < 1.0f) ? f : 1.0f) : 0.0f; // also NaN -> 0
 	}
+
+	// Builds the tables of the resampling filter (see CToneCurveLUT) from the tone curves of a matrix/TRC profile whose
+	// curves differ from the sRGB tone curve. Returns NULL for other profiles or if the tables cannot be built.
+	ToneCurveLUTPtr CreateToneCurveLUT(cmsHPROFILE hProfile) {
+		if (GetMatrixShaperToneCurveType(hProfile) != 2) {
+			return ToneCurveLUTPtr();
+		}
+		std::shared_ptr<CToneCurveLUT> lut = std::make_shared<CToneCurveLUT>();
+		const cmsTagSignature trcs[3] = { cmsSigBlueTRCTag, cmsSigGreenTRCTag, cmsSigRedTRCTag }; // order of the DIB channels
+		for (int c = 0; c < 3; c++) {
+			const cmsToneCurve* curve = (const cmsToneCurve*)cmsReadTag(hProfile, trcs[c]);
+			cmsToneCurve* reversed = (curve == NULL) ? NULL : cmsReverseToneCurve(curve);
+			if (reversed == NULL) {
+				return ToneCurveLUTPtr();
+			}
+			// 8 bit -> linear: not rounded, the filter works in floating point
+			for (int i = 0; i < 256; i++) {
+				lut->ToLinear[c][i] = Clamp01(cmsEvalToneCurveFloat(curve, i / 255.0f)) * 4095.0f;
+			}
+			// linear (12 bit steps) -> 8 bit: rounded to the nearest 8 bit value of the inverse curve
+			for (int i = 0; i < 4096; i++) {
+				lut->FromLinear[c][i] = (unsigned int)(Clamp01(cmsEvalToneCurveFloat(reversed, i / 4095.0f)) * 255.0f + 0.5f);
+			}
+			cmsFreeToneCurve(reversed);
+		}
+		return lut;
+	}
+
+	// Cache for ICCProfileTransform::GetToneCurveLUT(), so that the frames of an animation and images with the same
+	// profile share the tables. The last entry is the most recently used one.
+	std::mutex s_toneCurveCacheMutex;
+	std::vector<std::pair<ICCProfilePtr, ToneCurveLUTPtr>> s_toneCurveCache; // profile -> tables, NULL if not needed
+	const size_t TONE_CURVE_CACHE_SIZE = 8;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -640,36 +629,66 @@ bool ICCProfileTransform::ConvertToSRGB(const ICCProfilePtr& profile, void* pixe
 	return bOk;
 }
 
-ICCProfilePtr ICCProfileTransform::ReencodeToSRGBToneCurve(const ICCProfilePtr& profile, void* pixels, int width, int height, int bytesPerPixel) {
-	if (profile == NULL || profile->empty() || pixels == NULL || width <= 0 || height <= 0 || (bytesPerPixel != 3 && bytesPerPixel != 4)) {
-		return profile;
+ToneCurveLUTPtr ICCProfileTransform::GetToneCurveLUT(const ICCProfilePtr& profile) {
+	if (profile == NULL || profile->empty()) {
+		return ToneCurveLUTPtr();
 	}
-	ICCProfilePtr variant = GetSRGBToneCurveVariant(profile);
-	if (variant == NULL) {
-		return profile; // sRGB tone curve already, lookup table profile, or lcms2 failed: pixels stay as they are
-	}
-	bool bOk = false;
-	try {
-		cmsHPROFILE hIn = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
-		cmsHPROFILE hOut = cmsOpenProfileFromMem(variant->data(), (cmsUInt32Number)variant->size());
-		if (hIn != NULL && hOut != NULL) {
-			cmsUInt32Number format = (bytesPerPixel == 4) ? TYPE_BGRA_8 : TYPE_BGR_8;
-			// Same colorants and white point: only the tone curves are exchanged, no gamut mapping happens
-			cmsUInt32Number flags = (bytesPerPixel == 4) ? cmsFLAGS_COPY_ALPHA : 0;
-			cmsHTRANSFORM transform = cmsCreateTransform(hIn, format, hOut, format, INTENT_RELATIVE_COLORIMETRIC, flags);
-			if (transform != NULL) {
-				cmsUInt32Number stride = (bytesPerPixel == 4) ? width * 4 : Helpers::DoPadding(width * 3, 4);
-				cmsDoTransformLineStride(transform, pixels, pixels, width, height, stride, stride, stride * height, stride * height);
-				cmsDeleteTransform(transform);
-				bOk = true;
+	{
+		std::lock_guard<std::mutex> lock(s_toneCurveCacheMutex);
+		for (size_t i = 0; i < s_toneCurveCache.size(); i++) {
+			if (s_toneCurveCache[i].first == profile || *s_toneCurveCache[i].first == *profile) {
+				std::pair<ICCProfilePtr, ToneCurveLUTPtr> entry = s_toneCurveCache[i];
+				s_toneCurveCache.erase(s_toneCurveCache.begin() + i);
+				s_toneCurveCache.push_back(entry);
+				return entry.second;
 			}
 		}
-		if (hIn != NULL) cmsCloseProfile(hIn);
-		if (hOut != NULL) cmsCloseProfile(hOut);
-	} catch (...) {
-		bOk = false;
 	}
-	return bOk ? variant : profile;
+	ToneCurveLUTPtr lut;
+	try {
+		cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
+		if (hProfile != NULL) {
+			lut = CreateToneCurveLUT(hProfile);
+			cmsCloseProfile(hProfile);
+		}
+	} catch (...) {
+		lut.reset();
+	}
+	std::lock_guard<std::mutex> lock(s_toneCurveCacheMutex);
+	if (s_toneCurveCache.size() >= TONE_CURVE_CACHE_SIZE) {
+		s_toneCurveCache.erase(s_toneCurveCache.begin());
+	}
+	s_toneCurveCache.push_back(std::make_pair(profile, lut));
+	return lut;
+}
+
+std::vector<unsigned char> ICCProfileTransform::CreateProfileFromChromaticities(double dWhiteX, double dWhiteY, double dRedX, double dRedY,
+	double dGreenX, double dGreenY, double dBlueX, double dBlueY, double dGamma, const wchar_t* sDescription) {
+	std::vector<unsigned char> data;
+	try {
+		const cmsCIExyY whitePoint = { dWhiteX, dWhiteY, 1.0 };
+		const cmsCIExyYTRIPLE primaries = { { dRedX, dRedY, 1.0 }, { dGreenX, dGreenY, 1.0 }, { dBlueX, dBlueY, 1.0 } };
+		data = CreateRGBProfileData(whitePoint, primaries, (dGamma > 0.0) ? CreateGammaToneCurve(dGamma) : CreateSRGBToneCurve(), sDescription);
+	} catch (...) {
+		data.clear(); // lcms2.dll not found
+	}
+	return data;
+}
+
+ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() {
+	static const ICCProfilePtr s_profile = []() -> ICCProfilePtr {
+		try {
+			// Adobe RGB (1998): primaries and D65 white point of the specification, gamma 563/256 (2.19921875)
+			const cmsCIExyYTRIPLE adobeRGB = { { 0.6400, 0.3300, 1.0 }, { 0.2100, 0.7100, 1.0 }, { 0.1500, 0.0600, 1.0 } };
+			std::vector<unsigned char> data = CreateRGBProfileData(cD65, adobeRGB, CreateGammaToneCurve(563.0 / 256.0),
+				L"Adobe RGB (1998) compatible (from EXIF color space)");
+			if (!data.empty()) {
+				return std::make_shared<const std::vector<unsigned char>>(std::move(data));
+			}
+		} catch (...) {} // lcms2.dll not found
+		return ICCProfilePtr();
+	}();
+	return s_profile;
 }
 
 CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& profile) {
@@ -761,8 +780,11 @@ bool ICCProfileTransform::CaptureWideGamutProfile() {
 	return true;
 }
 
-std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics) {
+std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics, bool* pbSRGB) {
 	std::vector<unsigned char> data;
+	if (pbSRGB != NULL) {
+		*pbSRGB = false;
+	}
 
 	// Transfer characteristics. The BT.709 family (camera OETFs) is treated as sRGB, as other image viewers and
 	// browsers do in practice, so the common 1/1/x (BT.709) tagged images look exactly as before.
@@ -800,6 +822,9 @@ std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorP
 		case 1: // BT.709, sRGB
 		case 2: // unspecified
 			if (eCurve == CURVE_SRGB) {
+				if (pbSRGB != NULL) {
+					*pbSRGB = true;
+				}
 				return data; // sRGB, nothing to do
 			}
 			primaries = { { 0.640, 0.330, 1.0 }, { 0.300, 0.600, 1.0 }, { 0.150, 0.060, 1.0 } };
@@ -1117,10 +1142,11 @@ namespace {
 				hSource = cmsOpenProfileFromMemTHR(context, profile->data(), (cmsUInt32Number)profile->size());
 			}
 			if (hSource != NULL) {
-				// The resampler decodes all pixels with the sRGB tone curve. For matrix/TRC profiles with the sRGB tone curve
-				// (all of them after ICCProfileTransform::ReencodeToSRGBToneCurve()) its output is converted with the same
-				// profile with a linear tone curve.
-				if (GetMatrixShaperToneCurveType(hSource) == 1) {
+				// The resampler decodes the pixels of matrix/TRC profiles with their own tone curves (sRGB tables for profiles
+				// with the sRGB tone curve, else ICCProfileTransform::GetToneCurveLUT()), so its output is linear light: it is
+				// converted with the same profile with a linear tone curve.
+				int nToneCurveType = GetMatrixShaperToneCurveType(hSource);
+				if (nToneCurveType == 1 || (nToneCurveType == 2 && ICCProfileTransform::GetToneCurveLUT(profile) != NULL)) {
 					std::vector<unsigned char> linearProfile = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
 					if (!linearProfile.empty()) {
 						hIn = cmsOpenProfileFromMemTHR(context, linearProfile.data(), (cmsUInt32Number)linearProfile.size());
@@ -1240,12 +1266,17 @@ bool ICCProfileTransform::IsRGBProfile(const void* /* profile */, unsigned int /
 bool ICCProfileTransform::IsSRGBProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 bool ICCProfileTransform::IsAvailable() { return false; }
 bool ICCProfileTransform::ConvertToSRGB(const ICCProfilePtr& /* profile */, void* /* pixels */, int /* width */, int /* height */, int /* bytesPerPixel */) { return false; }
-ICCProfilePtr ICCProfileTransform::ReencodeToSRGBToneCurve(const ICCProfilePtr& profile, void* /* pixels */, int /* width */, int /* height */, int /* bytesPerPixel */) { return profile; }
+ToneCurveLUTPtr ICCProfileTransform::GetToneCurveLUT(const ICCProfilePtr& /* profile */) { return ToneCurveLUTPtr(); }
+std::vector<unsigned char> ICCProfileTransform::CreateProfileFromChromaticities(double, double, double, double, double, double, double, double, double, const wchar_t*) { return std::vector<unsigned char>(); }
+ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() { return ICCProfilePtr(); }
 CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& /* profile */) { return CString(); }
 bool ICCProfileTransform::IsCMYKProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 bool ICCProfileTransform::CaptureWideGamutProfile() { return false; }
-std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */) { return std::vector<unsigned char>(); }
+std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */, bool* pbSRGB) {
+	if (pbSRGB != NULL) *pbSRGB = false;
+	return std::vector<unsigned char>();
+}
 
 void* CDisplayColorProfile::sm_transform = NULL;
 std::vector<unsigned char> CDisplayColorProfile::sm_displayProfile;

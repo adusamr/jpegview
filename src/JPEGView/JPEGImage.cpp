@@ -621,10 +621,10 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		if (SupportsSIMD(cpu)) {
 			if (eResizeType == UpSample) {
 				return CBasicProcessing::SampleUp_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels, ToSIMDArchitecture(cpu), pDisplayTransform);
+					CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
 			} else {
 				return CBasicProcessing::SampleDown_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform);
+					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
 			}
 		} else {
 			if (eResizeType == UpSample) {
@@ -675,7 +675,7 @@ const void* CJPEGImage::GetHalfSizeSource(CSize fullTargetSize) {
 	CSize origSize(m_nOrigWidth, m_nOrigHeight);
 	m_pHalfSizePixels = SupportsSIMD(cpu)
 		? CBasicProcessing::SampleDown_HQ_SIMD(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
-			m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom, ToSIMDArchitecture(cpu))
+			m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get())
 		: CBasicProcessing::SampleDown_HQ(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
 			m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom);
 	if (m_pHalfSizePixels == NULL) {
@@ -700,10 +700,10 @@ void* CJPEGImage::InternalResize(void* pixels, int channels, EResizeFilter filte
 	if (SupportsSIMD(cpu)) {
 		if (eResizeType == UpSample) {
 			return CBasicProcessing::SampleUp_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels, ToSIMDArchitecture(cpu));
+				sourceSize, pixels, channels, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
 		} else {
 			return CBasicProcessing::SampleDown_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels, dSharpen, downSamplingFilter, ToSIMDArchitecture(cpu));
+				sourceSize, pixels, channels, dSharpen, downSamplingFilter, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
 		}
 	} else {
 		if (eResizeType == UpSample) {

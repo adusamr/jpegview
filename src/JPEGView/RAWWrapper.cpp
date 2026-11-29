@@ -84,7 +84,10 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 		if (thumb == NULL) {
 			return NULL;
 		}
-		pPixelData = (unsigned char*)TurboJpeg::ReadImage(width, height, colors, eChromoSubSampling, bOutOfMemory, thumb->data, thumb->data_size);
+		// The embedded JPEG is in the color space set in the camera. Without own profile or EXIF color space, LibRaw
+		// tells it from the EXIF or maker note data of the RAW file.
+		bool bAdobeRGB = RawProcessor.imgdata.color.ExifColorSpace == LIBRAW_COLORSPACE_AdobeRGB;
+		pPixelData = (unsigned char*)TurboJpeg::ReadImage(width, height, colors, eChromoSubSampling, bOutOfMemory, thumb->data, thumb->data_size, bAdobeRGB);
 		if (pPixelData != NULL && (colors == 3 || colors == 1))
 		{
 			CRawMetadata* metadata = new CRawMetadata(RawProcessor.imgdata.idata.make, RawProcessor.imgdata.idata.model, RawProcessor.imgdata.other.timestamp,

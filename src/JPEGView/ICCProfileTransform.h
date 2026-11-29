@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <vector>
+#include "ToneCurveLUT.h"
 
 // Raw bytes of an RGB ICC profile embedded in an image. Shared between an image, its thumbnails and the loader.
 typedef std::shared_ptr<const std::vector<unsigned char>> ICCProfilePtr;
@@ -58,9 +59,19 @@ public:
 	static bool CaptureWideGamutProfile();
 
 	// Creates an RGB ICC profile for the color primaries and transfer characteristics given as CICP code points
-	// (ITU-T H.273, e.g. nclx boxes of HEIF/AVIF images without ICC profile). Returns an empty vector if no
-	// conversion is needed (sRGB) or possible (unsupported primaries, HDR transfer functions like PQ and HLG).
-	static std::vector<unsigned char> CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics);
+	// (ITU-T H.273, e.g. nclx boxes of HEIF/AVIF images or cICP chunks of PNG images). Returns an empty vector if no
+	// conversion is needed (sRGB, then *pbSRGB is set to true if given) or possible (unsupported primaries, HDR transfer
+	// functions like PQ and HLG, *pbSRGB is set to false).
+	static std::vector<unsigned char> CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics, bool* pbSRGB = NULL);
+
+	// Creates an RGB ICC profile from the chromaticities (white point and primaries, CIE xy) and the gamma (exponent of
+	// the decoding function, e.g. 2.2) of PNG gAMA and cHRM chunks. Returns an empty vector if lcms2 is not available.
+	static std::vector<unsigned char> CreateProfileFromChromaticities(double dWhiteX, double dWhiteY, double dRedX, double dRedY,
+		double dGreenX, double dGreenY, double dBlueX, double dBlueY, double dGamma, const wchar_t* sDescription);
+
+	// Profile of the Adobe RGB (1998) color space, for camera JPEGs that mark it in their EXIF data instead of
+	// embedding a profile (see CEXIFReader::IsAdobeRGB()). Empty if lcms2 is not available.
+	static ICCProfilePtr GetAdobeRGBProfile();
 
 	// True if the profile is usable and a CMYK profile
 	static bool IsCMYKProfile(const void* profile, unsigned int size);
@@ -95,15 +106,13 @@ public:
 	// Does nothing and returns false if profile is empty.
 	static bool ConvertToSRGB(const ICCProfilePtr& profile, void* pixels, int width, int height, int bytesPerPixel);
 
-	// The resampling code converts the pixels to linear light with the sRGB tone curve, which is only correct for pixels
-	// encoded with it. This converts pixels kept in the color space of an embedded profile (see CaptureProfile()) in place
-	// to a profile with the same colorants and white point, but the sRGB tone curve - so the gamut stays the same and
-	// no colors are lost, only the encoding changes (e.g. Adobe RGB with gamma 2.2, ProPhoto RGB with gamma 1.8, linear).
-	// Only done for matrix/TRC profiles whose tone curves differ from the sRGB curve. Profiles with lookup tables are left
-	// as they are, as their tone curve cannot be separated from the color conversion.
-	// Returns the profile of the pixels afterwards: the new profile, or the given profile if nothing was done.
-	// bytesPerPixel is 3 (BGR, rows padded to 4 bytes) or 4 (BGRA).
-	static ICCProfilePtr ReencodeToSRGBToneCurve(const ICCProfilePtr& profile, void* pixels, int width, int height, int bytesPerPixel);
+	// The high quality resampling filter converts the pixels to linear light with lookup tables (see CToneCurveLUT), by
+	// default those of the sRGB tone curve. For pixels kept in the color space of a matrix/TRC profile whose tone curves
+	// differ from the sRGB curve (e.g. Adobe RGB with gamma 2.2, ProPhoto RGB with gamma 1.8, linear), this returns
+	// tables built from the profile's own curves, so the pixels are filtered in linear light without being re-encoded.
+	// Returns NULL (sRGB tables) for profiles with the sRGB tone curve, profiles with lookup tables (their tone curve
+	// cannot be separated from the color conversion) and if the tables cannot be created. Cached, thread safe.
+	static ToneCurveLUTPtr GetToneCurveLUT(const ICCProfilePtr& profile);
 
 	// Name (description) of the profile, empty if none
 	static CString GetProfileName(const ICCProfilePtr& profile);

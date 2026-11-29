@@ -340,6 +340,10 @@ ForceGDIPlus=false
 ; CMYK images (JPEG, TIFF) and Lab PSDs are then converted to a wide gamut RGB working space (Rec. 2020 primaries)
 ; instead of sRGB, so their colors outside of sRGB are kept as well.
 ; HEIF and AVIF images without ICC profile use their nclx color information (e.g. Display P3) instead.
+; PNG images use their cICP chunk (it has priority over an ICC profile, as in the PNG specification) and, without
+; ICC profile, their gAMA and cHRM chunks. gAMA 1/2.2 without other color information is treated as sRGB.
+; Camera JPEGs and the previews of RAW files shot in Adobe RGB, which mark this in their EXIF data instead of
+; embedding a profile, are shown as Adobe RGB.
 ; Without display color management (DisplayColorProfile=none), images are converted to sRGB when loaded.
 ; This option makes loading slower only for JPEGs with a grayscale profile, which JPEGView then reads with GDI+
 ; instead of TurboJPEG. (CMYK JPEGs are read with GDI+, with or without this option, unless display color

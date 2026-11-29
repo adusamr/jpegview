@@ -6,8 +6,95 @@
 #include "png.h"
 #include "MaxImageDef.h"
 #include "ICCProfileTransform.h"
+#include "SettingsProvider.h"
 
 #include <stdexcept>
+#include <math.h>
+
+// Color profile of a PNG image from its color chunks, in the order of priority of the PNG specification (3rd edition):
+// cICP, iCCP, sRGB, cHRM/gAMA. Empty if the image is sRGB or has no usable color information. Except for iCCP, the
+// chunks are only used with UseEmbeddedColorProfiles=true. libpng itself does not change the pixels for these chunks.
+static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_infop info_ptr) {
+	std::vector<unsigned char> profile;
+	bool bUseChunks = CSettingsProvider::This().UseEmbeddedColorProfiles();
+
+	// cICP (coding independent code points, ITU-T H.273): RGB only (matrix coefficients 0), full range
+	png_byte nPrimaries = 0, nTransfer = 0, nMatrix = 0, nFullRange = 0;
+	if (bUseChunks && png_get_cICP(png_ptr, info_ptr, &nPrimaries, &nTransfer, &nMatrix, &nFullRange) != 0 &&
+		nMatrix == 0 && nFullRange == 1) {
+		bool bSRGB = false;
+		profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer, &bSRGB);
+		if (!profile.empty() || bSRGB) {
+			return profile;
+		}
+		// not supported (e.g. HDR transfer functions PQ and HLG): the other chunks are used
+	}
+
+	// iCCP: embedded ICC profile
+	png_charp name = NULL;
+	int compression_type = 0;
+	png_bytep pICC = NULL;
+	png_uint_32 nICCSize = 0;
+	if (png_get_iCCP(png_ptr, info_ptr, &name, &compression_type, &pICC, &nICCSize) == PNG_INFO_iCCP && pICC != NULL && nICCSize > 0) {
+		profile.assign(pICC, pICC + nICCSize);
+		return profile;
+	}
+
+	// sRGB chunk, or no other color chunks
+	bool bGAMA = png_get_valid(png_ptr, info_ptr, PNG_INFO_gAMA) != 0;
+	bool bCHRM = png_get_valid(png_ptr, info_ptr, PNG_INFO_cHRM) != 0;
+	if (!bUseChunks || png_get_valid(png_ptr, info_ptr, PNG_INFO_sRGB) != 0 || (!bGAMA && !bCHRM)) {
+		return profile;
+	}
+
+	// gAMA: encoding exponent * 100000, the decoding exponent (the gamma of the profile) is the inverse.
+	// Without gAMA the sRGB tone curve is used (dGamma = 0).
+	double dGamma = 0.0;
+	png_fixed_point nFileGamma = 0;
+	if (bGAMA && png_get_gAMA_fixed(png_ptr, info_ptr, &nFileGamma) != 0 && nFileGamma > 0) {
+		dGamma = 100000.0 / nFileGamma;
+		if (dGamma < 0.2 || dGamma > 5.0) {
+			return profile; // implausible value
+		}
+	}
+
+	// cHRM: white point and primaries (CIE xy * 100000), sRGB if not present
+	double dWhiteX = 0.3127, dWhiteY = 0.3290, dRedX = 0.64, dRedY = 0.33, dGreenX = 0.30, dGreenY = 0.60, dBlueX = 0.15, dBlueY = 0.06;
+	bool bSRGBChromaticities = true;
+	png_fixed_point wx, wy, rx, ry, gx, gy, bx, by;
+	if (bCHRM && png_get_cHRM_fixed(png_ptr, info_ptr, &wx, &wy, &rx, &ry, &gx, &gy, &bx, &by) != 0) {
+		const double dXY[8] = { wx / 100000.0, wy / 100000.0, rx / 100000.0, ry / 100000.0, gx / 100000.0, gy / 100000.0, bx / 100000.0, by / 100000.0 };
+		const double dSRGB[8] = { dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY };
+		for (int i = 0; i < 8; i++) {
+			if (dXY[i] <= 0.0 || dXY[i] >= 1.0) {
+				return profile; // invalid
+			}
+			if (fabs(dXY[i] - dSRGB[i]) > 0.01) {
+				bSRGBChromaticities = false;
+			}
+		}
+		dWhiteX = dXY[0]; dWhiteY = dXY[1]; dRedX = dXY[2]; dRedY = dXY[3]; dGreenX = dXY[4]; dGreenY = dXY[5]; dBlueX = dXY[6]; dBlueY = dXY[7];
+	}
+
+	// Many programs write gAMA 1/2.2 (45455), with the sRGB chromaticities or without cHRM, for sRGB images. They are
+	// treated as sRGB like browsers do (the pure gamma 2.2 curve differs from the sRGB curve only in the shadows).
+	bool bSRGBGamma = dGamma == 0.0 || fabs(dGamma - 2.2) < 0.02;
+	if (bSRGBChromaticities && bSRGBGamma) {
+		return profile;
+	}
+	if (bSRGBChromaticities) {
+		// gamma only: the sRGB primaries and white point
+		dWhiteX = 0.3127; dWhiteY = 0.3290; dRedX = 0.64; dRedY = 0.33; dGreenX = 0.30; dGreenY = 0.60; dBlueX = 0.15; dBlueY = 0.06;
+	}
+	wchar_t sDescription[96];
+	if (dGamma > 0.0) {
+		swprintf_s(sDescription, L"PNG gAMA/cHRM (gamma %.2f)", dGamma);
+	} else {
+		swprintf_s(sDescription, L"PNG cHRM (sRGB tone curve)");
+	}
+	return ICCProfileTransform::CreateProfileFromChromaticities(dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY,
+		dGamma, sDescription);
+}
 
 // Uncomment to build without APNG support
 //#undef PNG_APNG_SUPPORTED
@@ -221,16 +308,12 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 		png_set_read_fn(png_ptr, (char*)buffer, read_data_fn);
 		png_read_info(png_ptr, info_ptr);
 
-        // icc start
-        png_charp name = NULL;
-        int compression_type = 0;
-        png_bytep profile = NULL;
-        png_uint_32 proflen = 0;
-        if (png_get_iCCP(png_ptr, info_ptr, &name, &compression_type, &profile, &proflen) == PNG_INFO_iCCP) {
-            // Da libpng über png_set_bgr ein BGRA-Layout im Puffer erzeugt:
-            cache.transform = ICCProfileTransform::CreateTransform(profile, proflen, ICCProfileTransform::FORMAT_BGRA);
+        // color information (cICP, iCCP, sRGB, cHRM/gAMA chunks): converted to sRGB or kept with the image
+        // (see ICCProfileTransform::CreateTransform()), libpng creates a BGRA layout (png_set_bgr)
+        std::vector<unsigned char> colorProfile = GetPNGColorProfile(png_ptr, info_ptr);
+        if (!colorProfile.empty()) {
+            cache.transform = ICCProfileTransform::CreateTransform(colorProfile.data(), (unsigned int)colorProfile.size(), ICCProfileTransform::FORMAT_BGRA);
         }
-        // icc end
 
 		png_set_expand(png_ptr);
 		png_set_strip_16(png_ptr);
