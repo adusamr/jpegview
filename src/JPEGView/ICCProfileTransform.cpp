@@ -1161,8 +1161,49 @@ static inline unsigned char FloatToByte(float fValue) {
 	return (unsigned char)(int)f;
 }
 
+void CDisplayRenderTransform::SetMatrixShaper(const double matrix[9], const double offset[3], const std::vector<float> curves[3]) {
+	for (int i = 0; i < 9; i++) {
+		m_matrix[i] = (float)matrix[i];
+	}
+	for (int i = 0; i < 3; i++) {
+		m_offset[i] = (float)offset[i];
+		m_curves[i] = curves[i];
+	}
+	m_bMatrixShaper = true;
+}
+
+void CDisplayRenderTransform::ConvertMatrixShaper(const float rgb[3], float display[3]) const {
+	const float fIntervals = (float)MATRIX_SHAPER_CURVE_INTERVALS;
+	for (int c = 0; c < 3; c++) {
+		const float* m = m_matrix + 3 * c;
+		float v = m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2] + m_offset[c];
+		v = (v > 0.0f) ? ((v < 1.0f) ? v : 1.0f) : 0.0f; // also NaN -> 0
+		float u = sqrtf(v) * fIntervals;
+		int k = (int)u;
+		if (k >= MATRIX_SHAPER_CURVE_INTERVALS) {
+			k = MATRIX_SHAPER_CURVE_INTERVALS - 1;
+		}
+		const float* t = m_curves[c].data() + k;
+		display[c] = t[0] + (t[1] - t[0]) * (u - (float)k);
+	}
+}
+
 void CDisplayRenderTransform::Convert(float* pSource, unsigned char* pTarget, int nPixels) const {
 	if (nPixels <= 0) {
+		return;
+	}
+	if (m_bMatrixShaper) {
+		for (int i = 0; i < nPixels; i++) {
+			float rgb[3] = { pSource[2], pSource[1], pSource[0] };
+			float display[3];
+			ConvertMatrixShaper(rgb, display);
+			pTarget[0] = FloatToByte(display[2]);
+			pTarget[1] = FloatToByte(display[1]);
+			pTarget[2] = FloatToByte(display[0]);
+			pTarget[3] = 0xFF;
+			pSource += 3;
+			pTarget += 4;
+		}
 		return;
 	}
 	if (m_bEncodeSRGB) {
@@ -1195,9 +1236,127 @@ namespace {
 	std::vector<std::pair<ICCProfilePtr, DisplayRenderTransformPtr>> s_renderTransforms;
 	const size_t RENDER_TRANSFORM_CACHE_SIZE = 8;
 
-	// lcms2 context of the render transforms: the default context
-	cmsContext GetRenderContext() {
-		return NULL;
+	bool Invert3x3(const double m[3][3], double inv[3][3]) {
+		double det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+			m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+		if (fabs(det) < 1e-12) {
+			return false;
+		}
+		inv[0][0] = (m[1][1] * m[2][2] - m[1][2] * m[2][1]) / det;
+		inv[0][1] = (m[0][2] * m[2][1] - m[0][1] * m[2][2]) / det;
+		inv[0][2] = (m[0][1] * m[1][2] - m[0][2] * m[1][1]) / det;
+		inv[1][0] = (m[1][2] * m[2][0] - m[1][0] * m[2][2]) / det;
+		inv[1][1] = (m[0][0] * m[2][2] - m[0][2] * m[2][0]) / det;
+		inv[1][2] = (m[0][2] * m[1][0] - m[0][0] * m[1][2]) / det;
+		inv[2][0] = (m[1][0] * m[2][1] - m[1][1] * m[2][0]) / det;
+		inv[2][1] = (m[0][1] * m[2][0] - m[0][0] * m[2][1]) / det;
+		inv[2][2] = (m[0][0] * m[1][1] - m[0][1] * m[1][0]) / det;
+		return true;
+	}
+
+	bool HasOutputLookupTables(cmsHPROFILE hProfile) {
+		return cmsIsTag(hProfile, cmsSigBToA0Tag) || cmsIsTag(hProfile, cmsSigBToA1Tag) || cmsIsTag(hProfile, cmsSigBToA2Tag) ||
+			cmsIsTag(hProfile, cmsSigBToD0Tag) || cmsIsTag(hProfile, cmsSigBToD1Tag) || cmsIsTag(hProfile, cmsSigBToD2Tag);
+	}
+
+	// Sets the matrix/TRC fast path of a render transform (see CDisplayRenderTransform::SetMatrixShaper()) if hIn (the
+	// resampler output: matrix/TRC profile with linear tone curves) and the display profile hOut are matrix/TRC profiles.
+	// It is computed as lcms2 computes the transform with relative colorimetric intent and black point compensation:
+	// colorant matrices, black point compensation as in ComputeBlackPointCompensation() (cmscnvrt.c) with the black
+	// points detected by lcms2, cmsReverseToneCurve() of the display tone curves. The result is checked against the lcms2
+	// transform (reference, float BGR to float BGR) on a grid of colors; the fast path is not set if they differ.
+	void SetMatrixShaper(CDisplayRenderTransform* pTransform, cmsHTRANSFORM reference, cmsHPROFILE hIn, cmsHPROFILE hOut) {
+		const cmsTagSignature colorants[3] = { cmsSigRedColorantTag, cmsSigGreenColorantTag, cmsSigBlueColorantTag };
+		const cmsTagSignature trcs[3] = { cmsSigRedTRCTag, cmsSigGreenTRCTag, cmsSigBlueTRCTag };
+		if (GetMatrixShaperToneCurveType(hIn) == 0 || GetMatrixShaperToneCurveType(hOut) == 0 || HasOutputLookupTables(hOut)) {
+			return;
+		}
+		double source[3][3], display[3][3]; // rows X, Y, Z, columns R, G, B
+		for (int c = 0; c < 3; c++) {
+			const cmsToneCurve* curve = (const cmsToneCurve*)cmsReadTag(hIn, trcs[c]);
+			const cmsCIEXYZ* pIn = (const cmsCIEXYZ*)cmsReadTag(hIn, colorants[c]);
+			const cmsCIEXYZ* pOut = (const cmsCIEXYZ*)cmsReadTag(hOut, colorants[c]);
+			if (curve == NULL || !cmsIsToneCurveLinear(curve) || pIn == NULL || pOut == NULL) {
+				return;
+			}
+			source[0][c] = pIn->X; source[1][c] = pIn->Y; source[2][c] = pIn->Z;
+			display[0][c] = pOut->X; display[1][c] = pOut->Y; display[2][c] = pOut->Z;
+		}
+		double inverse[3][3];
+		if (!Invert3x3(display, inverse)) {
+			return;
+		}
+		cmsCIEXYZ blackIn = { 0, 0, 0 }, blackOut = { 0, 0, 0 };
+		cmsDetectBlackPoint(&blackIn, hIn, INTENT_RELATIVE_COLORIMETRIC, 0);
+		cmsDetectDestinationBlackPoint(&blackOut, hOut, INTENT_RELATIVE_COLORIMETRIC, 0);
+		double scale[3] = { 1.0, 1.0, 1.0 }, shift[3] = { 0.0, 0.0, 0.0 };
+		if (blackIn.X != blackOut.X || blackIn.Y != blackOut.Y || blackIn.Z != blackOut.Z) {
+			const cmsCIEXYZ* pWhite = cmsD50_XYZ();
+			const double in[3] = { blackIn.X, blackIn.Y, blackIn.Z }, out[3] = { blackOut.X, blackOut.Y, blackOut.Z };
+			const double white[3] = { pWhite->X, pWhite->Y, pWhite->Z };
+			for (int k = 0; k < 3; k++) {
+				double t = in[k] - white[k];
+				scale[k] = (out[k] - white[k]) / t;
+				shift[k] = -white[k] * (out[k] - in[k]) / t;
+			}
+		}
+		double matrix[9], offset[3];
+		for (int r = 0; r < 3; r++) {
+			for (int c = 0; c < 3; c++) {
+				double sum = 0.0;
+				for (int k = 0; k < 3; k++) {
+					sum += inverse[r][k] * scale[k] * source[k][c];
+				}
+				matrix[3 * r + c] = sum;
+			}
+			offset[r] = inverse[r][0] * shift[0] + inverse[r][1] * shift[1] + inverse[r][2] * shift[2];
+		}
+		const int N = CDisplayRenderTransform::MATRIX_SHAPER_CURVE_INTERVALS;
+		std::vector<float> curves[3];
+		for (int c = 0; c < 3; c++) {
+			const cmsToneCurve* curve = (const cmsToneCurve*)cmsReadTag(hOut, trcs[c]);
+			cmsToneCurve* inverseCurve = (curve == NULL) ? NULL : cmsReverseToneCurve(curve);
+			if (inverseCurve == NULL) {
+				return;
+			}
+			curves[c].resize(N + 1);
+			for (int i = 0; i <= N; i++) {
+				double x = (double)i / N;
+				curves[c][i] = cmsEvalToneCurveFloat(inverseCurve, (cmsFloat32Number)(x * x));
+			}
+			cmsFreeToneCurve(inverseCurve);
+		}
+
+		// check against lcms2
+		CDisplayRenderTransform test(NULL, false);
+		test.SetMatrixShaper(matrix, offset, curves);
+		const float values[] = { 0.0f, 0.0001f, 0.0005f, 0.002f, 0.005f, 0.01f, 0.02f, 0.05f, 0.1f, 0.18f, 0.3f, 0.5f, 0.7f, 0.85f, 1.0f };
+		const int nValues = sizeof(values) / sizeof(values[0]);
+		std::vector<float> samples;
+		for (int r = 0; r < nValues; r++) {
+			for (int g = 0; g < nValues; g++) {
+				for (int b = 0; b < nValues; b++) {
+					samples.push_back(values[b]);
+					samples.push_back(values[g]);
+					samples.push_back(values[r]);
+				}
+			}
+		}
+		int nSamples = (int)samples.size() / 3;
+		std::vector<float> expected(samples.size());
+		cmsDoTransform(reference, samples.data(), expected.data(), (cmsUInt32Number)nSamples);
+		for (int i = 0; i < nSamples; i++) {
+			const float* bgr = &samples[3 * i];
+			float rgb[3] = { bgr[2], bgr[1], bgr[0] }, result[3];
+			test.ConvertMatrixShaper(rgb, result);
+			for (int c = 0; c < 3; c++) {
+				float e = Clamp01(expected[3 * i + 2 - c]);
+				if (!(fabsf(e - result[c]) <= 0.001f)) {
+					return; // differs from lcms2 by more than a quarter of an 8 bit step
+				}
+			}
+		}
+		pTransform->SetMatrixShaper(matrix, offset, curves);
 	}
 
 	bool IsSameProfile(const ICCProfilePtr& profile1, const ICCProfilePtr& profile2) {
@@ -1217,12 +1376,12 @@ namespace {
 		cmsHPROFILE hOut = NULL;
 		cmsHTRANSFORM transform = NULL;
 		bool bEncodeSRGB = false;
+		DisplayRenderTransformPtr result;
 		try {
-			cmsContext context = GetRenderContext();
 			if (profile == NULL || profile->empty()) {
-				hSource = cmsCreate_sRGBProfileTHR(context);
+				hSource = cmsCreate_sRGBProfile();
 			} else {
-				hSource = cmsOpenProfileFromMemTHR(context, profile->data(), (cmsUInt32Number)profile->size());
+				hSource = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
 			}
 			if (hSource != NULL) {
 				// The resampler decodes the pixels of matrix/TRC profiles with their own tone curves (sRGB tables for profiles
@@ -1232,7 +1391,7 @@ namespace {
 				if (nToneCurveType == 1 || (nToneCurveType == 2 && ICCProfileTransform::GetToneCurveLUT(profile) != NULL)) {
 					std::vector<unsigned char> linearProfile = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
 					if (!linearProfile.empty()) {
-						hIn = cmsOpenProfileFromMemTHR(context, linearProfile.data(), (cmsUInt32Number)linearProfile.size());
+						hIn = cmsOpenProfileFromMem(linearProfile.data(), (cmsUInt32Number)linearProfile.size());
 					}
 				}
 				if (hIn == NULL) {
@@ -1243,25 +1402,33 @@ namespace {
 					bEncodeSRGB = true;
 				}
 			}
-			hOut = (displayProfile == NULL || displayProfile->empty()) ? cmsCreate_sRGBProfileTHR(context) :
-				cmsOpenProfileFromMemTHR(context, displayProfile->data(), (cmsUInt32Number)displayProfile->size());
+			hOut = (displayProfile == NULL || displayProfile->empty()) ? cmsCreate_sRGBProfile() :
+				cmsOpenProfileFromMem(displayProfile->data(), (cmsUInt32Number)displayProfile->size());
 			if (hIn != NULL && hOut != NULL) {
 				// Same intent and flags as the transforms applied when painting (see CDisplayColorProfile::GetTransform()).
 				// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel.
 				// Float output, Convert() rounds to 8 bit.
 				cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_NOCACHE;
-				transform = cmsCreateTransformTHR(context, hIn, TYPE_BGR_FLT, hOut, TYPE_BGR_FLT, INTENT_RELATIVE_COLORIMETRIC, flags);
+				transform = cmsCreateTransform(hIn, TYPE_BGR_FLT, hOut, TYPE_BGR_FLT, INTENT_RELATIVE_COLORIMETRIC, flags);
+			}
+			if (transform != NULL) {
+				CDisplayRenderTransform* pTransform = new CDisplayRenderTransform(transform, bEncodeSRGB);
+				cmsHTRANSFORM reference = transform;
+				transform = NULL; // owned by pTransform
+				result.reset(pTransform);
+				if (!bEncodeSRGB) {
+					// matrix/TRC to matrix/TRC (the usual case): fast path, lcms2 evaluates float transforms exactly
+					SetMatrixShaper(pTransform, reference, hIn, hOut);
+				}
 			}
 		} catch (...) {
-			transform = NULL;
+			if (transform != NULL) cmsDeleteTransform(transform);
+			result.reset();
 		}
 		if (hSource != NULL) cmsCloseProfile(hSource);
 		if (hIn != NULL) cmsCloseProfile(hIn);
 		if (hOut != NULL) cmsCloseProfile(hOut);
-		if (transform == NULL) {
-			return DisplayRenderTransformPtr();
-		}
-		return DisplayRenderTransformPtr(new CDisplayRenderTransform(transform, bEncodeSRGB));
+		return result;
 	}
 }
 
@@ -1382,6 +1549,8 @@ void CDisplayColorProfile::UpdateRenderState() { }
 DisplayRenderTransformPtr CDisplayColorProfile::GetRenderTransform(const ICCProfilePtr& /* profile */) { return DisplayRenderTransformPtr(); }
 CDisplayRenderTransform::~CDisplayRenderTransform() { }
 void CDisplayRenderTransform::Convert(float* /* pSource */, unsigned char* /* pTarget */, int /* nPixels */) const { }
+void CDisplayRenderTransform::SetMatrixShaper(const double* /* matrix */, const double* /* offset */, const std::vector<float>* /* curves */) { }
+void CDisplayRenderTransform::ConvertMatrixShaper(const float* /* rgb */, float* /* display */) const { }
 
 #endif
 

@@ -8,6 +8,8 @@ New features:
   errors and could cause banding, especially for CMYK and Lab images (wide gamut working space). The image
   adjustments (contrast, brightness, saturation, color balance, auto correction, local density correction, landscape
   mode, unsharp mask) are not available in this mode; Sharpen is. Set PreciseDisplayColors=false to use them.
+  For matrix/TRC profiles (nearly all monitor profiles) the conversion is computed with one matrix and tone curve
+  tables, many times faster than the exact floating point evaluation of Little CMS, which is used for other profiles.
 - Camera JPEGs shot in Adobe RGB no longer look desaturated: cameras mark Adobe RGB in the EXIF data (color space
   "uncalibrated" with the interoperability index "R03") instead of embedding a profile, which is now recognized.
   The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).

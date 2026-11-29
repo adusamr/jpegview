@@ -138,13 +138,27 @@ class CDisplayRenderTransform
 public:
 	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
-	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB) {}
+	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false) {}
 	~CDisplayRenderTransform();
+
+	// Number of intervals of the tone curve tables of the matrix/TRC fast path
+	static const int MATRIX_SHAPER_CURVE_INTERVALS = 4096;
+
+	// Matrix/TRC fast path, used by Convert() instead of the lcms2 transform (which evaluates every pixel exactly in
+	// floating point, many times slower): display RGB (linear) = matrix * image RGB (linear) + offset, then the inverse
+	// tone curves of the display. matrix: 3 x 3, row major, rows and columns in the order R, G, B. curves: R, G, B, each
+	// with MATRIX_SHAPER_CURVE_INTERVALS + 1 values of the inverse tone curve at x = (i / MATRIX_SHAPER_CURVE_INTERVALS)^2,
+	// so that the steep part near black is sampled densely.
+	void SetMatrixShaper(const double matrix[9], const double offset[3], const std::vector<float> curves[3]);
+	bool HasMatrixShaper() const { return m_bMatrixShaper; }
 
 	// Converts nPixels pixels. pSource holds 3 floats per pixel in the order B, G, R: linear light in [0, 1] (clamped by
 	// the caller), in the color space of the image with the sRGB tone curve removed. pTarget receives nPixels 32 bpp BGRA
 	// display pixels with opaque alpha. The values in pSource are destroyed (used as scratch memory).
 	void Convert(float* pSource, unsigned char* pTarget, int nPixels) const;
+
+	// The fast path for one pixel: rgb (R, G, B, linear light) to display values in [0, 1] (R, G, B)
+	void ConvertMatrixShaper(const float rgb[3], float display[3]) const;
 
 private:
 	CDisplayRenderTransform(const CDisplayRenderTransform&);
@@ -152,6 +166,10 @@ private:
 
 	void* m_transform;
 	bool m_bEncodeSRGB; // profile with lookup tables: the linear values are encoded with the sRGB tone curve before the transform
+	bool m_bMatrixShaper; // fast path set (SetMatrixShaper())
+	float m_matrix[9];
+	float m_offset[3];
+	std::vector<float> m_curves[3];
 };
 
 typedef std::shared_ptr<const CDisplayRenderTransform> DisplayRenderTransformPtr;
