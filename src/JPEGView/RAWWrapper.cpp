@@ -33,7 +33,16 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 	
 	CJPEGImage* Image = NULL;
 	if (!bGetThumb) {
-		RawProcessor.imgdata.params.output_bps = 8;
+		// With display color management the output keeps colors outside of sRGB: it is encoded in the wide gamut working
+		// space (Rec. 2020 primaries, sRGB tone curve, see ICCProfileTransform::CaptureWideGamutProfile()), else in sRGB
+		bool bWideGamut = ICCProfileTransform::KeepEmbeddedColorSpace();
+		libraw_output_params_t& params = RawProcessor.imgdata.params;
+		params.output_bps = 8;
+		params.use_camera_wb = 1;      // white balance as shot (LibRaw's default are daylight multipliers)
+		params.no_auto_bright = 1;     // exposure as shot (LibRaw's default brightens by the histogram, clipping 1%)
+		params.gamm[0] = 1.0 / 2.4;    // sRGB tone curve, as the output is shown (LibRaw's default is BT.709)
+		params.gamm[1] = 12.92;
+		params.output_color = bWideGamut ? 8 /* Rec. 2020 */ : 1 /* sRGB */;
 
 		// Must unpack and process first to get accurate info
 		if (RawProcessor.unpack() != LIBRAW_SUCCESS || RawProcessor.dcraw_process() != LIBRAW_SUCCESS) {
@@ -63,9 +72,11 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 			return NULL;
 		}
 
-		void* transform = ICCProfileTransform::CreateTransform(RawProcessor.imgdata.color.profile, RawProcessor.imgdata.color.profile_length, ICCProfileTransform::FORMAT_BGR);
-		ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, width, height, stride);
-		ICCProfileTransform::DeleteTransform(transform);
+		// The output is already in the output color space set above. An ICC profile embedded in the RAW file
+		// (imgdata.color.profile) describes the camera colors before this conversion and must not be applied again.
+		if (bWideGamut) {
+			ICCProfileTransform::CaptureWideGamutProfile();
+		}
 
 		CRawMetadata* metadata = new CRawMetadata(RawProcessor.imgdata.idata.make, RawProcessor.imgdata.idata.model, RawProcessor.imgdata.other.timestamp,
 			RawProcessor.imgdata.color.flash_used != 0.0f, RawProcessor.imgdata.other.iso_speed, RawProcessor.imgdata.other.shutter,

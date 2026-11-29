@@ -32,6 +32,16 @@ Changes:
 - COPYING.txt (the text of the GNU General Public License) is now included in the portable package and the
   installer.
 Bugs fixed:
+- RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
+  exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
+  tone curve instead of the BT.709 curve, which made midtones and shadows too dark. With display color management,
+  RAW files are decoded to the wide gamut working space (Rec. 2020 primaries) instead of sRGB, so their colors
+  outside of sRGB are kept.
+- RAW files with an embedded ICC profile (e.g. Leaf, Phase One, DNG with AsShotICCProfile) were converted with it a
+  second time: the profile describes the camera colors before LibRaw's conversion.
+- Lossy JPEG XL images whose original color profile is an ICC profile were decoded to 8 bit linear sRGB: banded
+  shadows, colors outside of sRGB clipped, grayscale images far too dark. They are now decoded with the sRGB tone
+  curve, to sRGB or, with display color management, to the wide gamut working space.
 - GIF images, and other images read with GDI+ that have no ICC profile (e.g. TIFF), could not be read when display
   color management was on ("could not be read"). Asking GDI+ for the missing ICC profile left an error status that
   was taken as read error. Broken since 26.11.0.

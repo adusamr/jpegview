@@ -32,6 +32,37 @@ static int CountJxlFrames(const uint8_t* jxl_data, size_t size) {
     return count > 0 ? count : 1;
 }
 
+// For lossy (XYB) images, the decoder converts to the color encoding requested here. Without a request it decodes to
+// the original color encoding, or to linear sRGB if the original profile is an ICC profile: as 8 bit values, linear
+// light has very few dark levels (banding), colors outside of sRGB are clipped and grayscale images are shown too dark.
+// Requested instead:
+// - original color encoding with linear transfer function: the same color encoding with the sRGB tone curve
+// - original ICC profile: sRGB, or with display color management (the profile of the decoded pixels is kept with the
+//   image) Rec. 2020 primaries with the sRGB tone curve (the wide gamut working space), so colors outside of sRGB are kept
+// The decoder then describes the decoded pixels with an ICC profile of this encoding (JXL_COLOR_PROFILE_TARGET_DATA).
+// Must be called after the JXL_DEC_COLOR_ENCODING event (also again after JxlDecoderRewind()).
+static void SetOutputColorEncoding(JxlDecoder* decoder, const JxlBasicInfo& info) {
+	if (info.uses_original_profile) {
+		return; // not XYB: always decoded in the original color profile
+	}
+	JxlColorEncoding encoding;
+	if (JXL_DEC_SUCCESS == JxlDecoderGetColorAsEncodedProfile(decoder, JXL_COLOR_PROFILE_TARGET_ORIGINAL, &encoding)) {
+		if (encoding.transfer_function != JXL_TRANSFER_FUNCTION_LINEAR) {
+			return; // decoded in the original color encoding (HDR transfer functions are not handled)
+		}
+		encoding.transfer_function = JXL_TRANSFER_FUNCTION_SRGB;
+	} else {
+		bool bGray = info.num_color_channels == 1;
+		memset(&encoding, 0, sizeof(encoding));
+		encoding.color_space = bGray ? JXL_COLOR_SPACE_GRAY : JXL_COLOR_SPACE_RGB;
+		encoding.white_point = JXL_WHITE_POINT_D65;
+		encoding.primaries = (!bGray && ICCProfileTransform::KeepEmbeddedColorSpace()) ? JXL_PRIMARIES_2100 : JXL_PRIMARIES_SRGB;
+		encoding.transfer_function = JXL_TRANSFER_FUNCTION_SRGB;
+		encoding.rendering_intent = JXL_RENDERING_INTENT_RELATIVE;
+	}
+	JxlDecoderSetPreferredColorProfile(decoder, &encoding);
+}
+
 struct JxlReader::jxl_cache {
 	JxlDecoderPtr decoder;
 	JxlResizableParallelRunnerPtr runner;
@@ -110,6 +141,8 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 				cache.runner.get(),
 				JxlResizableParallelRunnerSuggestThreads(info.xsize, info.ysize));
 		} else if (status == JXL_DEC_COLOR_ENCODING) {
+			// Lossy images: the color encoding of the decoded pixels
+			SetOutputColorEncoding(cache.decoder.get(), cache.info);
 			// Get the ICC color profile of the pixel data
 			size_t icc_size;
 			if (JXL_DEC_SUCCESS !=
@@ -172,7 +205,8 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 				return false; // escape infinite loop
 			loop_check = true;
 			JxlDecoderRewind(cache.decoder.get());
-			JxlDecoderSubscribeEvents(cache.decoder.get(), JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE);
+			// JXL_DEC_COLOR_ENCODING: the requested output color encoding is not kept when rewinding, it is set again
+			JxlDecoderSubscribeEvents(cache.decoder.get(), JXL_DEC_COLOR_ENCODING | JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE);
 			JxlDecoderSetInput(cache.decoder.get(), cache.data, cache.data_size);
 			JxlDecoderCloseInput(cache.decoder.get());
 		} else if (status == JXL_DEC_BOX) {
