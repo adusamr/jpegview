@@ -128,8 +128,12 @@ static void GetColorContext(IWICImagingFactory* piImagingFactory, IWICBitmapFram
 	for (UINT i = 0; i < created; i++) {
 		contexts[i]->Release();
 	}
-	if (*profile == NULL && *exifColorSpace == 0) {
-		*exifColorSpace = GetExifColorSpaceFromMetadata(piBitmapFrame);
+	// WIC reports "uncalibrated" (65535) for Adobe RGB marked with the interoperability index "R03"
+	if (*profile == NULL && *exifColorSpace != 2) {
+		unsigned int colorSpace = GetExifColorSpaceFromMetadata(piBitmapFrame);
+		if (colorSpace != 0) {
+			*exifColorSpace = colorSpace;
+		}
 	}
 }
 
