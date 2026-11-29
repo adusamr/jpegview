@@ -778,10 +778,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 					ICCProfileTransform::DeleteTransform(pTransformToSRGB);
 				}
 			}
-			// ForceGDIPlus=true keeps using GDI+ color management unless the profile is kept with the image
-			bool bUseGDIPlusICM = CSettingsProvider::This().UseEmbeddedColorProfiles() &&
-				(!bProfileHandled || (CSettingsProvider::This().ForceGDIPlus() && !bKeepColorSpace));
-			bool bUseGDIPlus = (CSettingsProvider::This().ForceGDIPlus() && pTransformCMYK == NULL) || bUseGDIPlusICM;
+			// GDI+ is only used for its color management of profiles JPEGView cannot handle itself
+			bool bUseGDIPlusICM = CSettingsProvider::This().UseEmbeddedColorProfiles() && !bProfileHandled;
+			bool bUseGDIPlus = bUseGDIPlusICM;
 			if (bUseGDIPlus) {
 				IStream* pStream = NULL;
 				if (::CreateStreamOnHGlobal(hFileBuffer, FALSE, &pStream) == S_OK) {
@@ -1001,8 +1000,7 @@ void CImageLoadThread::ProcessReadPNGRequest(CRequest* request) {
 #ifndef WINXP
 			// libpng reads the embedded profile (iCCP) and lcms2 applies it (see PngReader), so GDI+ is only needed for
 			// color management if lcms2 is not available
-			bool bUseGDIPlus = CSettingsProvider::This().ForceGDIPlus() ||
-				(CSettingsProvider::This().UseEmbeddedColorProfiles() && !ICCProfileTransform::IsAvailable());
+			bool bUseGDIPlus = CSettingsProvider::This().UseEmbeddedColorProfiles() && !ICCProfileTransform::IsAvailable();
 			if (bUseCachedDecoder || !bUseGDIPlus || PngReader::MustUseLibpng(pBuffer, nFileSize))
 				pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
 #endif

@@ -181,6 +181,18 @@ static bool IsImageAdjustmentCommand(int nCommand) {
 	}
 }
 
+// The deletion command IDM_MOVE_TO_RECYCLE_BIN_INI stands for, according to DeleteConfirmation in the INI file
+static int GetDeleteCommandFromSettings() {
+	switch (CSettingsProvider::This().DeleteConfirmation()) {
+		case Helpers::DC_Never:
+			return IDM_MOVE_TO_RECYCLE_BIN;
+		case Helpers::DC_OnlyWhenNoRecycleBin:
+			return IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE;
+		default:
+			return IDM_MOVE_TO_RECYCLE_BIN_CONFIRM;
+	}
+}
+
 // Initialize boolean processing values from flag bitfield
 static void InitFromProcessingFlags(EProcessingFlags eFlags, bool& bHQResampling, bool& bAutoContrast, 
 									bool& bAutoContrastSection, bool& bLDC, bool& bLandscapeMode) {
@@ -2136,11 +2148,13 @@ void CMainDlg::ExecuteCommand(int nCommand) {
 		case IDM_MOVE_TO_RECYCLE_BIN:
 		case IDM_MOVE_TO_RECYCLE_BIN_CONFIRM:
 		case IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE:
+		case IDM_MOVE_TO_RECYCLE_BIN_INI:
 			MouseOn();
 			if (m_pCurrentImage != NULL && m_pFileList != NULL && !m_pCurrentImage->IsClipboardImage() && sp.AllowFileDeletion()) {
+				int nDeleteCommand = (nCommand == IDM_MOVE_TO_RECYCLE_BIN_INI) ? GetDeleteCommandFromSettings() : nCommand;
 				LPCTSTR currentFileName = CurrentFileName(false);
-				bool noConfirmation = nCommand == IDM_MOVE_TO_RECYCLE_BIN ||
-					(nCommand == IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE && CFileList::DriveHasRecycleBin(currentFileName));
+				bool noConfirmation = nDeleteCommand == IDM_MOVE_TO_RECYCLE_BIN ||
+					(nDeleteCommand == IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE && CFileList::DriveHasRecycleBin(currentFileName));
 				if (noConfirmation ||
 					IDYES == ::MessageBox(m_hWnd, CString(CNLS::GetString(_T("Do you really want to delete the current image file on disk?"))) + _T("\n") + currentFileName, CNLS::GetString(_T("Confirm")), MB_YESNOCANCEL | MB_ICONWARNING)) {
 					CFileList* fileListOfDeletedImage = m_pFileList;

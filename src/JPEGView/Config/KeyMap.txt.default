@@ -14,7 +14,7 @@ Ctrl+Left               IDM_TOGGLE
 Ctrl+Right              IDM_TOGGLE
 Home                    IDM_FIRST
 End                     IDM_LAST
-Del                     IDM_MOVE_TO_RECYCLE_BIN_CONFIRM
+Del                     IDM_MOVE_TO_RECYCLE_BIN_INI
 Plus                    IDM_ZOOM_INC
 Ctrl+Shift+Plus         IDM_CONTRAST_CORRECTION_INC
 Ctrl+Alt+Plus           IDM_COLOR_CORRECTION_INC

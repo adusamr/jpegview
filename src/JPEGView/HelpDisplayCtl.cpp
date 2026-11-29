@@ -107,7 +107,7 @@ void CHelpDisplayCtl::GenerateHelpDisplay() {
 	m_pHelpDisplay->AddLine(CNLS::GetString(_T("Ctrl + Left mouse")), CNLS::GetString(_T("Crop image")));
 	m_pHelpDisplay->AddLine(CNLS::GetString(_T("Forward mouse button")), CNLS::GetString(_T("Next image")));
 	m_pHelpDisplay->AddLine(CNLS::GetString(_T("Back mouse button")), CNLS::GetString(_T("Previous image")));
-	m_pHelpDisplay->AddLine(_KeyDesc(IDM_MOVE_TO_RECYCLE_BIN_CONFIRM, IDM_MOVE_TO_RECYCLE_BIN), CNLS::GetString(_T("Delete image file")));
+	m_pHelpDisplay->AddLine(_KeyDesc(IDM_MOVE_TO_RECYCLE_BIN_INI, IDM_MOVE_TO_RECYCLE_BIN_CONFIRM, IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE, IDM_MOVE_TO_RECYCLE_BIN), CNLS::GetString(_T("Delete image file")));
 	std::list<CUserCommand*>::iterator iter;
 	std::list<CUserCommand*> & userCmdList = CSettingsProvider::This().UserCommandList();
 	for (iter = userCmdList.begin( ); iter != userCmdList.end( ); iter++ ) {

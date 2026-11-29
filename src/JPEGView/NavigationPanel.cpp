@@ -39,8 +39,10 @@ CNavigationPanel::CNavigationPanel(HWND hWnd, INotifiyMouseCapture* pNotifyMouse
 	}
 	AddGap(ID_gap2, 8);
 	if (CSettingsProvider::This().AllowFileDeletion()) {
-		AddUserPaintButton(ID_btnDelete, GetTooltip(keyMap, _T("Delete image file"),
-			keyMap->GetKeyStringForCommand(IDM_MOVE_TO_RECYCLE_BIN).IsEmpty() ? IDM_MOVE_TO_RECYCLE_BIN_CONFIRM : IDM_MOVE_TO_RECYCLE_BIN), &PaintDeleteBtn); 
+		// the key shown in the tooltip: the one of the command of the button (IDM_MOVE_TO_RECYCLE_BIN_INI) if there is one
+		int nDeleteKeyCommand = !keyMap->GetKeyStringForCommand(IDM_MOVE_TO_RECYCLE_BIN_INI).IsEmpty() ? IDM_MOVE_TO_RECYCLE_BIN_INI :
+			(keyMap->GetKeyStringForCommand(IDM_MOVE_TO_RECYCLE_BIN).IsEmpty() ? IDM_MOVE_TO_RECYCLE_BIN_CONFIRM : IDM_MOVE_TO_RECYCLE_BIN);
+		AddUserPaintButton(ID_btnDelete, GetTooltip(keyMap, _T("Delete image file"), nDeleteKeyCommand), &PaintDeleteBtn);
 		AddGap(ID_gap3, 8);
 	}
 	AddUserPaintButton(ID_btnZoomMode, GetTooltip(keyMap, _T("Zoom mode (drag mouse to zoom)"), IDM_ZOOM_MODE), &PaintZoomModeBtn);

@@ -19,6 +19,13 @@ Changes:
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
   linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded
   once less, and at 100% zoom they are shown exactly as stored (converted to the display only).
+- DeleteConfirmation is now "Always" by default (was "OnlyWhenNoRecycleBin"), and it also applies to the Del key:
+  the default key map assigns the new command IDM_MOVE_TO_RECYCLE_BIN_INI (deletion with the confirmation set by
+  DeleteConfirmation) to the Del key, which is also the command of the delete button of the navigation panel.
+  A KeyMap.txt of your own keeps its assignment.
+- The INI setting ForceGDIPlus was removed. GDI+ is only used for color profiles that JPEGView cannot apply itself
+  (and as fallback when TurboJPEG or libpng cannot read a file), so the EXIF Adobe RGB marking and the PNG color
+  chunks always work.
 - IntermediateDownsampling (cached half size image for strong downscaling) is now off by default: the first display
   of large images is faster without it. It is never used with PreciseDisplayColors=true, as the half size image is
   stored with 8 bit and would add a rounding step.

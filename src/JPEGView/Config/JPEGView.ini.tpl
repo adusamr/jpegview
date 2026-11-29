@@ -329,11 +329,6 @@ AutoRotateEXIF=true
 ; Minimal display time of an image when manually navigating (with keyboard or mouse) (in milliseconds [0..1000 ms])
 MinimalDisplayTime=0
 
-; Force using GDI+ for reading JPEG. Only use when you have problems reading your JPEGs with the default Turbo JPEG library.
-; Note that using GDI+ is slower than the Turbo JPEG library!
-; (Setting to true automatically disables Animated PNG support)
-ForceGDIPlus=false
-
 ; If true (default), embedded ICC color profiles are used (JPEG, PNG, TIFF, WEBP, AVIF, HEIF, JXL, PSD, RAW).
 ; With display color management (DisplayColorProfile, see below) the image is converted directly from its embedded
 ; profile to the display profile when painted, which keeps colors outside of sRGB on wide gamut monitors.
@@ -634,11 +629,12 @@ OverwriteOriginalFileWithoutSaveDialog=false
 ; CAUTION: Use at your own risk! Be aware that the original image file is overwritten and the cropped borders cannot be restored!
 CropWithoutPromptLosslessJPEG=false
 
-; Type of confirmation required when deleting a file with the 'x' button on the navigation panel
-; Possible values: Never, OnlyWhenNoRecycleBin, Always
+; Type of confirmation required when deleting a file with the 'x' button on the navigation panel or the Del key
+; Possible values: Never, OnlyWhenNoRecycleBin, Always (default)
 ; OnlyWhenNoRecycleBin means to only require a confirmation when there is no recycle bin available (e.g. on memory sticks)
-; Notice: Does not apply to deleting files with the Del key. To change this edit the KeyMap.txt and assign another command to the Del key.
-DeleteConfirmation=OnlyWhenNoRecycleBin
+; The Del key uses this setting with the default key map (command IDM_MOVE_TO_RECYCLE_BIN_INI in KeyMap.txt.default).
+; A KeyMap.txt of your own that assigns another command to the Del key keeps that behavior.
+DeleteConfirmation=Always
 
 
 
