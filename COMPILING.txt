@@ -3,6 +3,8 @@ JPEGView source code readme
 
 To compile JPEGView you need:
 
+- Visual Studio 2022 (toolset v143, as the GitHub builds) or Visual Studio 2026 (toolset v145: build with
+  /p:PlatformToolset=v145 or retarget the projects), community edition is enough
 - Visual Studio 2019 professional or community editions (JPEGView 32 and 64 bit versions supported)
 - Visual Studio 2017 professional or community editions (JPEGView 32 and 64 bit versions supported)
   (Configured to build XP-compatible versions only, does not include all current features, does not include MSI installer)
@@ -20,7 +22,7 @@ Please note:
 - 64-bit Windows 7 or later is needed to run the 64-bit version.
 
 
-NOTE: VS2019 is the current active JPEGView development environment.
+NOTE: VS2022 is the current active JPEGView development environment (GitHub Actions builds).
 
 
 Legacy Solution files

@@ -6,6 +6,7 @@
 #include "BasicProcessing.h"
 #include "MaxImageDef.h"
 #include <gdiplus.h>
+#include <string>
 
 // Hilfsfunktion: Wandelt Windows-Pfade (z. B. C:\Bilder\test.jpg) in file://-URIs um,
 // die KDE/Wine verstehen.

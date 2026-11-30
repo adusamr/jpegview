@@ -45,6 +45,8 @@ Changes:
   were slightly wrong: up to 3 levels in dark channels of saturated colors with PreciseDisplayColors=true. The
   filter weights of the SSE and AVX2 resampling are no longer rounded to 14 bit fixed point numbers either, which
   changed pixels next to high contrast edges a little. With PreciseDisplayColors=false, uniform areas are unchanged.
+- JPEGView can be compiled with Visual Studio 2026 (toolset v145): std::unordered_map is used instead of
+  stdext::hash_map, which the C++ library of Visual Studio 2026 no longer has.
 - DeleteConfirmation is now "Always" by default (was "OnlyWhenNoRecycleBin"), and it also applies to the Del key:
   the default key map assigns the new command IDM_MOVE_TO_RECYCLE_BIN_INI (deletion with the confirmation set by
   DeleteConfirmation) to the Del key, which is also the command of the delete button of the navigation panel.
