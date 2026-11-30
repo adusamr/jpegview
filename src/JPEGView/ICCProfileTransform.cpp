@@ -1026,8 +1026,9 @@ void* CDisplayColorProfile::GetTransform(const ICCProfilePtr& profile) {
 		cmsHPROFILE hOut = sm_displayProfile.empty() ? cmsCreate_sRGBProfile() :
 			cmsOpenProfileFromMem(sm_displayProfile.data(), (cmsUInt32Number)sm_displayProfile.size());
 		if (hIn != NULL && hOut != NULL) {
-			// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel
-			cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_COPY_ALPHA | cmsFLAGS_NOCACHE;
+			// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel.
+			// cmsFLAGS_HIGHRESPRECALC: see CreateDisplayTransform()
+			cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_COPY_ALPHA | cmsFLAGS_NOCACHE | cmsFLAGS_HIGHRESPRECALC;
 			transform = cmsCreateTransform(hIn, TYPE_BGRA_8, hOut, TYPE_BGRA_8, INTENT_RELATIVE_COLORIMETRIC, flags);
 		}
 		if (hIn != NULL) cmsCloseProfile(hIn);
@@ -1127,8 +1128,12 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 		}
 		hSRGBProfile = cmsCreate_sRGBProfile();
 		if (hSRGBProfile != NULL) {
-			// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel
-			cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_COPY_ALPHA | cmsFLAGS_NOCACHE;
+			// cmsFLAGS_NOCACHE: the transform is used on several threads in parallel.
+			// cmsFLAGS_HIGHRESPRECALC: for 8 bit pixels lcms2 replaces the conversion by a precalculated table if a profile
+			// has lookup tables; this flag makes it 49 instead of 33 points per axis, which about halves its error (e.g.
+			// up to 4 instead of 7 levels for a display profile with lookup tables), at the same speed per pixel. It has
+			// no effect for matrix/TRC profiles, which lcms2 converts with its matrix-shaper code instead.
+			cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_COPY_ALPHA | cmsFLAGS_NOCACHE | cmsFLAGS_HIGHRESPRECALC;
 			sm_transform = cmsCreateTransform(hSRGBProfile, TYPE_BGRA_8, hDisplayProfile, TYPE_BGRA_8, INTENT_RELATIVE_COLORIMETRIC, flags);
 			if (sm_transform != NULL) {
 				sm_sProfileName = GetProfileDisplayName(hDisplayProfile, sProfilePath);
