@@ -432,9 +432,11 @@ namespace {
 	// Creates a matrix/TRC profile with the colorants, white point, chromatic adaptation, version and device class of
 	// the given matrix/TRC profile, but with the given tone curve (takes ownership of curve) for all channels. So it has
 	// the same gamut, only the encoding differs. sSuffix is appended to the description.
-	// Returns it serialized as ICC profile, empty on failure.
-	std::vector<unsigned char> CreateToneCurveVariant(cmsHPROFILE hProfile, cmsToneCurve* curve, LPCTSTR sSuffix) {
-		std::vector<unsigned char> data;
+	// Returns the profile (to be closed by the caller), NULL on failure. It is not saved as ICC data: that would round
+	// the colorants to s15Fixed16 numbers, which changes the colors of profiles created in memory (the sRGB profile of
+	// lcms2 for images without embedded profile): near-zero display channels of saturated colors by up to 2 levels, as
+	// display tone curves are steep near black. Colorants read from ICC data are already s15Fixed16 numbers.
+	cmsHPROFILE CreateToneCurveVariant(cmsHPROFILE hProfile, cmsToneCurve* curve, LPCTSTR sSuffix) {
 		cmsHPROFILE hNew = cmsCreateProfilePlaceholder(NULL);
 		if (curve != NULL && hNew != NULL) {
 			cmsSetProfileVersion(hNew, cmsGetProfileVersion(hProfile));
@@ -466,18 +468,17 @@ namespace {
 					cmsWriteTag(hNew, cmsSigProfileDescriptionTag, pDescription);
 					cmsMLUfree(pDescription);
 				}
-				cmsUInt32Number nSize = 0;
-				if (cmsSaveProfileToMem(hNew, NULL, &nSize) && nSize > 128) {
-					data.resize(nSize);
-					if (!cmsSaveProfileToMem(hNew, data.data(), &nSize)) {
-						data.clear();
-					}
-				}
 			}
+			if (!bOk) {
+				cmsCloseProfile(hNew);
+				hNew = NULL;
+			}
+		} else if (hNew != NULL) {
+			cmsCloseProfile(hNew);
+			hNew = NULL;
 		}
 		if (curve != NULL) cmsFreeToneCurve(curve);
-		if (hNew != NULL) cmsCloseProfile(hNew);
-		return data;
+		return hNew;
 	}
 
 	inline float Clamp01(float f) {
@@ -1403,10 +1404,7 @@ namespace {
 				// converted with the same profile with a linear tone curve.
 				int nToneCurveType = GetMatrixShaperToneCurveType(hSource);
 				if (nToneCurveType == 1 || (nToneCurveType == 2 && ICCProfileTransform::GetToneCurveLUT(profile) != NULL)) {
-					std::vector<unsigned char> linearProfile = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
-					if (!linearProfile.empty()) {
-						hIn = cmsOpenProfileFromMem(linearProfile.data(), (cmsUInt32Number)linearProfile.size());
-					}
+					hIn = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
 				}
 				if (hIn == NULL) {
 					// Profile with lookup tables: the output is encoded with the sRGB tone curve again (in floating point)
