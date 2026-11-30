@@ -47,6 +47,14 @@ const unsigned int MAX_BMP_FILE_SIZE = 1024 * 1024 * 1024;
 const unsigned int MAX_BMP_FILE_SIZE = 1024 * 1024 * 100;
 #endif
 
+// Image files in archives (CBZ, CB7...): the largest of the limits above. The archive libraries take the size of an
+// entry from the archive's directory without checking it.
+#ifdef _WIN64
+const unsigned int MAX_ARCHIVE_ENTRY_SIZE = 1024 * 1024 * 1024;
+#else
+const unsigned int MAX_ARCHIVE_ENTRY_SIZE = 1024 * 1024 * 100;
+#endif
+
 #ifdef _WIN64
 const unsigned int MAX_IMAGE_PIXELS = (unsigned)MAX_IMAGE_DIMENSION * MAX_IMAGE_DIMENSION;
 #else

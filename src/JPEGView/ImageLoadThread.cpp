@@ -1619,7 +1619,7 @@ Note on "request->FrameIndex":
 				zip7 = NULL; //somehow later extract will fail unless reopened, so delete here, reopen later
 				m_nZipCount = zipEntries.size();
 			}
-			catch (const BitException& ex) {
+			catch (...) { // BitException, but bit7z also throws the standard exceptions
 				delete zip7;
 				zip7 = NULL;
 				delete[] bufFilename;
@@ -1640,7 +1640,10 @@ Note on "request->FrameIndex":
 		}
 		
 		
-		if (m_nZipCount < 0) {
+		// No entries: empty archive, only folders, or not readable (then zip_open() returns NULL). The loop below needs at
+		// least one entry; it used to throw std::out_of_range outside of its try block, which ended the program, also
+		// when such an archive was only read ahead because it is next to the image shown.
+		if (m_nZipCount <= 0) {
 			if (zip) {
 				zip_close(zip);
 				zip = NULL;
@@ -1665,18 +1668,26 @@ Note on "request->FrameIndex":
 	}
 
 	bool bZipBufferHandedOver = false;
+	bool bEntryOutOfMemory = false; // an entry was skipped because it is too big or its buffer could not be allocated
 	char* pBuffer = NULL;
 	do {
 		try {
 			ZipEntry z = zipEntries.at(nArchiveItemIndex);
 			CString& name = z.name;
 			uint64_t nFileSize = z.size;
-			
-		
-			if (use7z) {
+
+			// The size is taken from the archive's directory, which a damaged or crafted archive can fill with any value.
+			// Entries bigger than the size limit of single image files are not read, like such files outside of archives,
+			// and an entry whose buffer can not be allocated is skipped (it was read to and from a NULL pointer).
+			if (nFileSize <= MAX_ARCHIVE_ENTRY_SIZE) {
+				pBuffer = new(std::nothrow) char[(size_t)nFileSize];
+			}
+			if (pBuffer == NULL) {
+				bEntryOutOfMemory = true;
+			}
+			else if (use7z) {
 				try {
 					//const tstring name = ConvertLPCWSTRToString(entryName); //not needed, as can access by index
-					pBuffer = new(std::nothrow) char[nFileSize];
 					//somehow, has to reopen, else extract fails!
 					Bit7zLibrary& lib = GetBit7zLibrary();
 					zip7 = new BitArchiveReader(lib, bufFilename, BitFormat::SevenZip);
@@ -1684,9 +1695,10 @@ Note on "request->FrameIndex":
 					delete zip7;
 					zip7 = NULL;
 				}
-				catch (const BitException& ex) {
+				catch (...) { // BitException, but bit7z also throws the standard exceptions
 					delete zip7;
 					zip7 = NULL;
+					delete[] pBuffer;
 					delete[] bufFilename;
 					return;
 				}
@@ -1698,7 +1710,6 @@ Note on "request->FrameIndex":
 				
 				zip_entry_openbyindex(zip, z.index);
 				{
-					pBuffer = new(std::nothrow) char[nFileSize];
 					zip_entry_noallocread(zip, (void*)pBuffer, nFileSize);
 				}
 				zip_entry_close(zip);
@@ -1707,9 +1718,11 @@ Note on "request->FrameIndex":
 			}
 
 			unsigned char header[16] = { 0 };
-			memcpy(header, pBuffer, (size_t)std::min<uint64_t>(16, nFileSize));
+			if (pBuffer != NULL) {
+				memcpy(header, pBuffer, (size_t)std::min<uint64_t>(16, nFileSize));
+			}
 
-			switch (GetImageFormatInMemory(header, z.name)) {
+			switch (pBuffer == NULL ? IF_Unknown : GetImageFormatInMemory(header, z.name)) {
 				case IF_JXL:
 					{
 						int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
@@ -1915,24 +1928,24 @@ Note on "request->FrameIndex":
 			request->ExceptionError = true;
 		}
 
-		if (zip != NULL)
+		if (zip != NULL) {
 			zip_close(zip);
+			zip = NULL; // the next entry opens the archive again if zip is NULL
+		}
 
 
 		if (!bZipBufferHandedOver) {
 			if (pBuffer) {
 				delete[] pBuffer;
-				pBuffer = NULL;
 			}
 		}
+		pBuffer = NULL; // for the next entry; a handed over buffer belongs to the decoder now
 
 		if (!bSuccess) {
 			//erase non-image entry
-			ZipEntry z = zipEntries.at(nArchiveItemIndex);
-			CString& name = z.name;
-			uint64_t nFileSize = z.size;
-			
-		
+			if (nArchiveItemIndex >= (int)zipEntries.size()) {
+				break;
+			}
 			zipEntries.erase(zipEntries.begin() + nArchiveItemIndex);
 			if ((--m_nZipCount <= 0) || (nArchiveItemIndex >= m_nZipCount)) {
 				break; //abort
@@ -1940,7 +1953,10 @@ Note on "request->FrameIndex":
 			//continue: try next file in archive
 		}
 	} while (!bSuccess);
-	
+	if (!bSuccess && bEntryOutOfMemory) {
+		request->OutOfMemory = true;
+	}
+
 	delete[] bufFilename;
 }
 

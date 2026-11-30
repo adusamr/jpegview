@@ -101,6 +101,12 @@ Bugs fixed:
 - The Russian INI files had the old name TrimWithoutPromptLosslessJPEG instead of CropWithoutPromptLosslessJPEG, so
   the setting had no effect.
 - The INI file description of CPUType still said that AVX2 is broken, which was fixed long ago.
+- JPEGView ended without a message when it opened or read ahead an archive without image entries: an empty CBZ or
+  CB7 archive, one with only folders, or a file named .cbz or .zip that is not a ZIP archive. Viewing an image next
+  to such a file in the same folder was enough. Such archives now show "could not be read".
+- Images in archives are limited to the size of single image files (1 GB, 100 MB in the 32 bit version). The size
+  comes from the archive's directory: a damaged archive could claim any size, and if its buffer could not be
+  allocated, the entry was read to a NULL pointer.
 
 [26.11.6] 2026-11-23
 Bugs fixed:
