@@ -84,6 +84,8 @@ Changes:
   it lacked (printing, the /ini parameter, changing the image size, the color management FAQ, Windows 10 default apps,
   current contact, library and translator information).
 Bugs fixed:
+- AutoZoomMode and AutoZoomModeFullscreen: the values None and BookMode were ignored (FitNoZoom was used instead),
+  although they are documented in the INI file and written when the settings are saved.
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
   tone curve instead of the BT.709 curve, which made midtones and shadows too dark. With display color management,

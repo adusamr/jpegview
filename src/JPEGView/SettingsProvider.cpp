@@ -1250,6 +1250,8 @@ COLORREF CSettingsProvider::GetColor(LPCTSTR sKey, COLORREF defaultColor) {
 	}
 }
 
+// Reads the values written by GetAutoZoomModeString() (None and BookMode were not read before). FitNoZoom and unknown
+// values give defaultZoomMode: FitNoZoom for AutoZoomMode, the value of AutoZoomMode for AutoZoomModeFullscreen.
 Helpers::EAutoZoomMode CSettingsProvider::GetAutoZoomMode(LPCTSTR sKey, Helpers::EAutoZoomMode defaultZoomMode) {
 	CString sAutoZoomMode = GetString(sKey, _T("FitNoZoom"));
 	if (sAutoZoomMode.CompareNoCase(_T("Fit")) == 0) {
@@ -1260,6 +1262,12 @@ Helpers::EAutoZoomMode CSettingsProvider::GetAutoZoomMode(LPCTSTR sKey, Helpers:
 	}
 	else if (sAutoZoomMode.CompareNoCase(_T("FillNoZoom")) == 0) {
 		return Helpers::ZM_FillScreenNoZoom;
+	}
+	else if (sAutoZoomMode.CompareNoCase(_T("None")) == 0) {
+		return Helpers::ZM_None;
+	}
+	else if (sAutoZoomMode.CompareNoCase(_T("BookMode")) == 0) {
+		return Helpers::ZM_BookMode;
 	}
 	else {
 		return defaultZoomMode;
