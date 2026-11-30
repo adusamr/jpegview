@@ -120,7 +120,7 @@ Display colors: not converted (DisplayColorProfile=none)
 Display colors: not converted (lcms2.dll not found)	
 Display conversion: fast path, max. difference to Little CMS %s (limit %s)	
 Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false	
-Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)	
+Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. resampling off, rotation)
 Display conversion: Little CMS (floating point), no fast path for these profiles	
 Display conversion: Little CMS (floating point), the display profile has lookup tables	
 Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)	

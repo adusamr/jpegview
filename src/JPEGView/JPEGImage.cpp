@@ -640,6 +640,10 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		if (bHasRotation) {
 			return CBasicProcessing::PointSampleWithRotation(fullTargetSize, targetOffset, clippingSize, 
 				CSize(m_nOrigWidth, m_nOrigHeight), dRotation, m_pOrigPixels, m_nOriginalChannels, CSettingsProvider::This().ColorBackground());
+		} else if (pDisplayTransform != NULL && eResizeType == NoResize) {
+			// 1:1 with PreciseDisplayColors=true: copied and converted to the display like the output of the resampler
+			return CBasicProcessing::CopyToDisplay(targetOffset, clippingSize, CSize(m_nOrigWidth, m_nOrigHeight),
+				m_pOrigPixels, m_nOriginalChannels, pDisplayTransform, m_pToneCurveLUT.get());
 		} else {
 			return CBasicProcessing::PointSample(fullTargetSize, targetOffset, clippingSize, 
 				CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels);
@@ -875,10 +879,14 @@ void* CJPEGImage::DIBPixelsLastProcessedForExport() {
 
 DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid) const {
 	CSettingsProvider& sp = CSettingsProvider::This();
+	bool bNoRotationOrTrapezoid = fabs(dRotation) <= 1e-6 && pTrapezoid == NULL;
 	// Same conditions as for the high quality SIMD resampling in Resample(), only then the resampler converts to the display
 	bool bHQSIMDResampling = GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && eResizeType != NoResize &&
-		sp.DownsamplingFilter() > 0 && SupportsSIMD(sp.AlgorithmImplementation()) && fabs(dRotation) <= 1e-6 && pTrapezoid == NULL;
-	if (!bHQSIMDResampling || !GetProcessingFlag(eProcFlags, PFLAG_DisplayRendering) || !sp.PreciseDisplayColors() || m_bIsThumbnailImage) {
+		sp.DownsamplingFilter() > 0 && SupportsSIMD(sp.AlgorithmImplementation()) && bNoRotationOrTrapezoid;
+	// 1:1: the pixels are copied and converted with the same transform (CBasicProcessing::CopyToDisplay()), whatever the
+	// resampling quality, so the colors do not change while panning with low quality
+	bool bOneToOne = eResizeType == NoResize && bNoRotationOrTrapezoid;
+	if (!(bHQSIMDResampling || bOneToOne) || !GetProcessingFlag(eProcFlags, PFLAG_DisplayRendering) || !sp.PreciseDisplayColors() || m_bIsThumbnailImage) {
 		return DisplayRenderTransformPtr();
 	}
 	return CDisplayColorProfile::GetRenderTransform(m_pICCProfile);

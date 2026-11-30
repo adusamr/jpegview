@@ -33,9 +33,9 @@ static CString GetReadmeFileName() {
 	return sReadmeFileName;
 }
 
-// How the colors of the current image are converted to the display: with the matrix/TRC fast path of the resampler
-// (PreciseDisplayColors=true), with Little CMS in floating point if the fast path is not possible or differs from
-// Little CMS (see SetMatrixShaper() in ICCProfileTransform.cpp), or with Little CMS in 8 bit when painted
+// How the colors of the current image are converted to the display: with the matrix/TRC fast path of the resampler or
+// of the 1:1 view (PreciseDisplayColors=true), with Little CMS in floating point if the fast path is not possible or
+// differs from Little CMS (see SetMatrixShaper() in ICCProfileTransform.cpp), or with Little CMS in 8 bit when painted
 static CString GetDisplayColorsText(CJPEGImage* pImage) {
 	if (!CDisplayColorProfile::IsEnabled()) {
 		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
@@ -65,7 +65,7 @@ static CString GetDisplayColorsText(CJPEGImage* pImage) {
 	sTolerance.Format(_T("%g"), CDisplayRenderTransform::MatrixShaperTolerance());
 	const CDisplayRenderTransform* pTransform = pImage->DIBRenderTransform();
 	if (pTransform != NULL) {
-		// converted to the display by the resampler
+		// converted to the display by the resampler (or at 1:1 by CBasicProcessing::CopyToDisplay())
 		sDifference.Format(_T("%.7f"), pTransform->MatrixShaperMaxDifference());
 		switch (pTransform->MatrixShaperStatus()) {
 			case CDisplayRenderTransform::MatrixShaperUsed:
@@ -89,7 +89,7 @@ static CString GetDisplayColorsText(CJPEGImage* pImage) {
 	} else if (CDisplayColorProfile::GetTransform(pImage->GetICCProfile()) != NULL) {
 		// converted when painted (see CMainDlg::ConvertDIBForDisplay())
 		sLine = CNLS::GetString(CSettingsProvider::This().PreciseDisplayColors() ?
-			_T("Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. at 1:1 zoom)") :
+			_T("Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. resampling off, rotation)") :
 			_T("Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false"));
 	} else {
 		sLine = CNLS::GetString(_T("Display conversion: none"));

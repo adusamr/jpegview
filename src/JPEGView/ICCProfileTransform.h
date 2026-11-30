@@ -132,6 +132,7 @@ private:
 
 // Converts the floating point output of the high quality resampling filter directly to the display, so the resampled
 // image is rounded to 8 bit only once (PreciseDisplayColors=true, see CDisplayColorProfile::GetRenderTransform()).
+// Also converts the 1:1 view, from the 8 bit pixels decoded with exact tables (CBasicProcessing::CopyToDisplay()).
 // Immutable and thread safe, shared by all images using it.
 class CDisplayRenderTransform
 {
@@ -241,7 +242,8 @@ public:
 	static bool Apply(void* transform, const void* pSource, void* pTarget, int nWidth, int nHeight);
 
 	// Gets the transform the high quality resampling filter uses to convert the resampled image directly to the display
-	// (PreciseDisplayColors=true). profile is the embedded profile of the image, empty if its pixels are sRGB.
+	// (PreciseDisplayColors=true), also used for the 1:1 view (see CBasicProcessing::CopyToDisplay()).
+	// profile is the embedded profile of the image, empty if its pixels are sRGB.
 	// Returns an empty pointer if the image needs no conversion - in the same cases as GetTransform() returns NULL -
 	// or if the transform cannot be created. The same pointer is returned until the display transform changes.
 	// Thread safe, unlike the other methods: also called by the image loading thread (resampling of read ahead images).

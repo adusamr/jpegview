@@ -155,6 +155,15 @@ public:
 	static void* PointSample(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize, 
 		CSize sourceSize, const void* pPixels, int nChannels);
 
+	// 1:1 view (the full target size is the source size) converted to the display (PreciseDisplayColors=true): copies
+	// the clipped region of the 32 or 24 bpp BGR(A) image and converts it with pDisplayTransform, as the high quality
+	// resampling filter does with its output. The 8 bit values are decoded to linear light with exact floating point
+	// tables (the tone curve of the image's profile: pToneCurve, see CToneCurveLUT; the sRGB tone curve if NULL), so
+	// each pixel is rounded only once, to the display value. Multithreaded. The A channel is set to 0xFF.
+	// See PointSample() for the other parameters. Returns a 32 bpp BGRA DIB of size 'clippedTargetSize'.
+	static void* CopyToDisplay(CPoint fullTargetOffset, CSize clippedTargetSize, CSize sourceSize, const void* pPixels,
+		int nChannels, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve);
+
 	// Rotate 32 or 24 bpp BGR(A) image and resample using point sampling (i.e. no interpolation). Rotation is around image center.
 	// Notice that the A channel is kept unchanged for 32 bpp images.
 	// Notice that the returned image is always 32 bpp!

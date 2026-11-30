@@ -427,8 +427,8 @@ private:
 	ICCProfilePtr m_pICCProfile; // see GetICCProfile()
 	ToneCurveLUTPtr m_pToneCurveLUT; // see SetICCProfile(), NULL for the sRGB tone curve
 	bool m_bDIBRecomputed; // set when the content of the cached DIBs changed since the last generation update
-	// Transform m_pDIBPixels (and m_pDIBPixelsLUTProcessed) were converted to the display with by the resampler,
-	// empty if they are in the color space of the image (see IsDIBDisplayEncoded())
+	// Transform m_pDIBPixels (and m_pDIBPixelsLUTProcessed) were converted to the display with by the resampler (or at
+	// 1:1 by CBasicProcessing::CopyToDisplay()), empty if they are in the color space of the image (see IsDIBDisplayEncoded())
 	DisplayRenderTransformPtr m_pDIBRenderTransform;
 
 	// Half size version of the original pixels (32 bpp BGRA, size m_HalfSize), downsampled with Catmull-Rom.
@@ -511,8 +511,8 @@ private:
 		const CDisplayRenderTransform* pDisplayTransform);
 
 	// Gets the transform to convert the resampled DIB directly to the display with (passed to Resample()), empty if the DIB
-	// is resampled in the color space of the image. Only for high quality resampling with SIMD, PreciseDisplayColors=true
-	// and PFLAG_DisplayRendering.
+	// is resampled in the color space of the image. Only for high quality resampling with SIMD and for 1:1 (both without
+	// rotation and trapezoid), PreciseDisplayColors=true and PFLAG_DisplayRendering.
 	DisplayRenderTransformPtr GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid) const;
 
 	// Resize to given target size. Returns resampled DIB. Used when resizing original pixels.

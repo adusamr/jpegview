@@ -260,6 +260,52 @@ public:
 	COLORREF BackColor;
 };
 
+// 1:1 view converted to the display, see CBasicProcessing::CopyToDisplay()
+class CRequestCopyToDisplay : public CProcessingRequest {
+public:
+	CRequestCopyToDisplay(const void* pSourcePixels, CSize sourceSize, CPoint offset, CSize clippedSize, void* pTargetPixels,
+		int nChannels, const CDisplayRenderTransform* pDisplayTransform, const float (*pToLinear)[256])
+		: CProcessingRequest(pSourcePixels, sourceSize, pTargetPixels, sourceSize, offset, clippedSize) {
+		Channels = nChannels;
+		DisplayTransform = pDisplayTransform;
+		ToLinear = pToLinear;
+	}
+
+	// The whole slice line by line, with one line buffer (there is nothing to gain from strips)
+	virtual bool ProcessSlice(int offsetY, int sizeY) {
+		CDenormalsOff denormalsOff;
+		const int nWidth = ClippedTargetSize.cx;
+		float* pLine = new(std::nothrow) float[(size_t)nWidth * 3];
+		if (pLine == NULL) return false;
+		const size_t nSourceLineLen = (size_t)Helpers::DoPadding(SourceSize.cx * Channels, 4);
+		const float* pB = ToLinear[0];
+		const float* pG = ToLinear[1];
+		const float* pR = ToLinear[2];
+		for (int y = offsetY; y < offsetY + sizeY; y++) {
+			const uint8* pSrc = (const uint8*)SourcePixels + nSourceLineLen * (size_t)(FullTargetOffset.y + y) + (size_t)FullTargetOffset.x * Channels;
+			float* pDst = pLine;
+			for (int x = 0; x < nWidth; x++) {
+				pDst[0] = pB[pSrc[0]];
+				pDst[1] = pG[pSrc[1]];
+				pDst[2] = pR[pSrc[2]];
+				pSrc += Channels;
+				pDst += 3;
+			}
+			DisplayTransform->Convert(pLine, (uint8*)TargetPixels + (size_t)y * nWidth * 4, nWidth);
+		}
+		delete[] pLine;
+		return true;
+	}
+
+	virtual bool ProcessStrip(int offsetY, int sizeY) {
+		return ProcessSlice(offsetY, sizeY); // not used, ProcessSlice() is overridden
+	}
+
+	int Channels;
+	const CDisplayRenderTransform* DisplayTransform;
+	const float (*ToLinear)[256]; // B, G, R: 8 bit value -> linear light in [0, 1]
+};
+
 /////////////////////////////////////////////////////////////////////////////////////////////
 // LUT creation for saturation, contrast and brightness and application of LUT
 /////////////////////////////////////////////////////////////////////////////////////////////
@@ -1078,6 +1124,55 @@ void* CBasicProcessing::PointSample(CSize fullTargetSize, CPoint fullTargetOffse
 		}
 		pDst += clippedTargetSize.cx*4;
 		nCurY += nIncrementY;
+	}
+	return pDIB;
+}
+
+// 8 bit value -> linear light in [0, 1] with the sRGB tone curve (as the sRGB profile of lcms2), not rounded: the sRGB
+// tables of the resampling filter (CToneCurveLUT::GetSRGB()) hold 12 bit integers, which would show at 1:1, e.g. in
+// the dark parts of saturated colors
+static const float (*GetSRGBToLinearExact())[256] {
+	static const struct CTables {
+		float ToLinear[3][256];
+		CTables() {
+			for (int i = 0; i < 256; i++) {
+				double dValue = i / 255.0;
+				float fLinear = (float)((dValue <= 0.04045) ? dValue / 12.92 : pow((dValue + 0.055) / 1.055, 2.4));
+				ToLinear[0][i] = ToLinear[1][i] = ToLinear[2][i] = fLinear;
+			}
+		}
+	} s_tables;
+	return s_tables.ToLinear;
+}
+
+void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTargetSize, CSize sourceSize, const void* pPixels,
+	int nChannels, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
+	if (clippedTargetSize.cx < 1 || clippedTargetSize.cy < 1 ||
+		fullTargetOffset.x < 0 || fullTargetOffset.y < 0 ||
+		clippedTargetSize.cx + fullTargetOffset.x > sourceSize.cx ||
+		clippedTargetSize.cy + fullTargetOffset.y > sourceSize.cy ||
+		pPixels == NULL || pDisplayTransform == NULL || (nChannels != 3 && nChannels != 4)) {
+		return NULL;
+	}
+
+	// The tables of a profile's tone curve are exact (not rounded), on the 12 bit scale of the resampling filter
+	float profileTables[3][256];
+	const float (*pToLinear)[256] = GetSRGBToLinearExact();
+	if (pToneCurve != NULL) {
+		for (int c = 0; c < 3; c++) {
+			for (int i = 0; i < 256; i++) {
+				profileTables[c][i] = (float)(pToneCurve->ToLinear[c][i] / 4095.0);
+			}
+		}
+		pToLinear = profileTables;
+	}
+
+	uint8* pDIB = new(std::nothrow) uint8[(size_t)clippedTargetSize.cx * 4 * clippedTargetSize.cy];
+	if (pDIB == NULL) return NULL;
+	CRequestCopyToDisplay request(pPixels, sourceSize, fullTargetOffset, clippedTargetSize, pDIB, nChannels, pDisplayTransform, pToLinear);
+	if (!CProcessingThreadPool::This().Process(&request)) {
+		delete[] pDIB;
+		return NULL;
 	}
 	return pDIB;
 }
