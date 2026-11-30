@@ -86,7 +86,8 @@ public:
 	// True if images with an embedded RGB profile keep their pixels in the color space of that profile instead of
 	// being converted to sRGB when loaded. They are converted directly to the display profile when painted, so colors
 	// outside of sRGB are not clipped on wide gamut monitors, and to sRGB when saved, copied or printed.
-	// This is the case when UseEmbeddedColorProfiles=true and display color management (DisplayColorProfile) is on.
+	// This is the case when UseEmbeddedColorProfiles=true and lcms2.dll is available, whatever DisplayColorProfile is
+	// (with DisplayColorProfile=none the display is treated as sRGB, see CDisplayColorProfile).
 	static bool KeepEmbeddedColorSpace();
 
 	// Per thread slot for the embedded profile of the image being loaded (see CreateTransform()).
@@ -140,7 +141,7 @@ public:
 	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
 	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false),
-		m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
+		m_bSRGBToSRGB(false), m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
 	~CDisplayRenderTransform();
 
 	// Number of intervals of the tone curve tables of the matrix/TRC fast path
@@ -169,6 +170,11 @@ public:
 	// for MatrixShaperUsed and MatrixShaperCheckFailed; -1 if the check was not done
 	float MatrixShaperMaxDifference() const { return m_fMatrixShaperMaxDifference; }
 
+	// Set when the transform is created: the image is sRGB and the display is treated as sRGB, so the transform only
+	// encodes the linear values with the sRGB tone curve. The 8 bit pixels of the image are then shown unchanged at 1:1.
+	void SetSRGBToSRGB() { m_bSRGBToSRGB = true; }
+	bool IsSRGBToSRGB() const { return m_bSRGBToSRGB; }
+
 	// Matrix/TRC fast path, used by Convert() instead of the lcms2 transform (which evaluates every pixel exactly in
 	// floating point, many times slower): display RGB (linear) = matrix * image RGB (linear) + offset, then the inverse
 	// tone curves of the display. matrix: 3 x 3, row major, rows and columns in the order R, G, B. curves: R, G, B, each
@@ -192,6 +198,7 @@ private:
 	void* m_transform;
 	bool m_bEncodeSRGB; // profile with lookup tables: the linear values are encoded with the sRGB tone curve before the transform
 	bool m_bMatrixShaper; // fast path set (SetMatrixShaper())
+	bool m_bSRGBToSRGB; // see IsSRGBToSRGB()
 	EMatrixShaperStatus m_eMatrixShaperStatus;
 	float m_fMatrixShaperMaxDifference;
 	float m_matrix[9];
@@ -206,7 +213,9 @@ typedef std::shared_ptr<const CDisplayRenderTransform> DisplayRenderTransformPtr
 // All decoded and processed image data stays in sRGB, only the pixels blitted to the screen are converted,
 // so saving, copying to the clipboard and printing are not affected.
 // The monitor profile is either taken from the Windows color management settings (INI: DisplayColorProfile=auto)
-// or from an ICC profile file given in the INI file.
+// or from an ICC profile file given in the INI file. The display is treated as sRGB with DisplayColorProfile=none, when
+// Windows color manages the monitor itself (HDR or "Automatically manage color for apps", also with a profile file in the
+// INI file) and when no usable display profile is found: images with embedded profiles are then converted to sRGB.
 // All methods must be called from the UI thread.
 class CDisplayColorProfile
 {
@@ -222,9 +231,17 @@ public:
 	// True if a (non identity) display transform for sRGB images is currently active
 	static bool IsActive();
 
-	// True if display color management is on (DisplayColorProfile is not "none" and lcms2.dll is available). The display
-	// is treated as sRGB if no usable display profile was found (ActiveProfileName() is then empty).
+	// True if display color management is on (lcms2.dll is available). The display is treated as sRGB if no display
+	// profile is used (ActiveProfileName() is then empty, SRGBReason() tells why).
 	static bool IsEnabled() { return sm_bEnabled; }
+
+	// Why the display is treated as sRGB, if it is (shown in the About dialog)
+	enum ESRGBReason {
+		SRGB_NoProfile, // no usable display profile: none or the sRGB profile assigned to the monitor, or the profile file not usable
+		SRGB_SettingNone, // DisplayColorProfile=none
+		SRGB_AdvancedColor // Windows color manages the monitor (HDR or "Automatically manage color for apps")
+	};
+	static ESRGBReason SRGBReason() { return sm_eSRGBReason; }
 
 	// Gets the transform from the given embedded image profile to the display, or the sRGB to display transform
 	// if profile is empty. Returns NULL if no conversion is needed or possible. The transform stays valid until
@@ -244,8 +261,10 @@ public:
 	// Gets the transform the high quality resampling filter uses to convert the resampled image directly to the display
 	// (PreciseDisplayColors=true), also used for the 1:1 view (see CBasicProcessing::CopyToDisplay()).
 	// profile is the embedded profile of the image, empty if its pixels are sRGB.
-	// Returns an empty pointer if the image needs no conversion - in the same cases as GetTransform() returns NULL -
-	// or if the transform cannot be created. The same pointer is returned until the display transform changes.
+	// Returns an empty pointer if display color management is off (see IsEnabled()) or if the transform cannot be created.
+	// For sRGB images on a display treated as sRGB the transform only encodes the resampled values with the sRGB tone curve
+	// (see CDisplayRenderTransform::IsSRGBToSRGB()), so they are rounded to 8 bit once as well. The same pointer is
+	// returned until the display transform changes.
 	// Thread safe, unlike the other methods: also called by the image loading thread (resampling of read ahead images).
 	// Returns an empty pointer before the first call of Update().
 	static DisplayRenderTransformPtr GetRenderTransform(const ICCProfilePtr& profile);
@@ -258,7 +277,8 @@ private:
 
 	static void* sm_transform; // sRGB to display, NULL if not needed
 	static std::vector<unsigned char> sm_displayProfile; // empty if the display is sRGB (or treated as sRGB)
-	static bool sm_bEnabled; // DisplayColorProfile is not "none"
+	static bool sm_bEnabled; // display color management is on (see IsEnabled())
+	static ESRGBReason sm_eSRGBReason;
 	struct EmbeddedTransform { ICCProfilePtr profile; void* transform; };
 	static std::vector<EmbeddedTransform> sm_embeddedTransforms; // cache of embedded profile to display transforms
 	static HMONITOR sm_hMonitor;

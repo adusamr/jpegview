@@ -869,8 +869,9 @@ void CJPEGImage::VerifyDIBPixelsCreated() {
 
 void* CJPEGImage::DIBPixelsLastProcessedForExport() {
 	void* pDIB = DIBPixelsLastProcessed(true);
-	if (pDIB != NULL && IsDIBDisplayEncoded()) {
-		// same DIB again, in the color space of the image (the next painting converts it to the display again)
+	if (pDIB != NULL && IsDIBDisplayEncoded() && !m_pDIBRenderTransform->IsSRGBToSRGB()) {
+		// same DIB again, in the color space of the image (the next painting converts it to the display again).
+		// Not needed for an sRGB image on a display treated as sRGB: the DIB is sRGB, the color space of the image.
 		CImageProcessingParams params = m_imageProcParams;
 		pDIB = GetDIB(m_FullTargetSize, m_ClippingSize, m_TargetOffset, params, SetProcessingFlag(m_eProcFlags, PFLAG_DisplayRendering, false));
 	}
@@ -889,7 +890,11 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	if (!(bHQSIMDResampling || bOneToOne) || !GetProcessingFlag(eProcFlags, PFLAG_DisplayRendering) || !sp.PreciseDisplayColors() || m_bIsThumbnailImage) {
 		return DisplayRenderTransformPtr();
 	}
-	return CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
+	DisplayRenderTransformPtr pTransform = CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
+	if (bOneToOne && pTransform != NULL && pTransform->IsSRGBToSRGB()) {
+		return DisplayRenderTransformPtr(); // sRGB image at 1:1 on a display treated as sRGB: shown as stored, same result, faster
+	}
+	return pTransform;
 }
 
 float CJPEGImage::IsNightShot() const {

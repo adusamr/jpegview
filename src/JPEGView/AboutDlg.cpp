@@ -38,16 +38,22 @@ static CString GetReadmeFileName() {
 // differs from Little CMS (see SetMatrixShaper() in ICCProfileTransform.cpp), or with Little CMS in 8 bit when painted
 static CString GetDisplayColorsText(CJPEGImage* pImage) {
 	if (!CDisplayColorProfile::IsEnabled()) {
-		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
-		sSetting.Trim();
-		bool bDisabled = sSetting.IsEmpty() || sSetting.CompareNoCase(_T("none")) == 0 || sSetting.CompareNoCase(_T("false")) == 0;
-		return CNLS::GetString(bDisabled ? _T("Display colors: not converted (DisplayColorProfile=none)") :
-			_T("Display colors: not converted (lcms2.dll not found)"));
+		return CNLS::GetString(_T("Display colors: not converted (lcms2.dll not found)"));
 	}
 	CString sText;
 	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();
 	if (sProfileName.IsEmpty()) {
-		sText = CNLS::GetString(_T("Display profile: none, the display is treated as sRGB"));
+		switch (CDisplayColorProfile::SRGBReason()) {
+			case CDisplayColorProfile::SRGB_SettingNone:
+				sText = CNLS::GetString(_T("Display profile: none (DisplayColorProfile=none), the display is treated as sRGB"));
+				break;
+			case CDisplayColorProfile::SRGB_AdvancedColor:
+				sText = CNLS::GetString(_T("Display profile: none, Windows color manages this display (HDR or automatic color management), it is treated as sRGB"));
+				break;
+			default:
+				sText = CNLS::GetString(_T("Display profile: none, the display is treated as sRGB"));
+				break;
+		}
 	} else {
 		sText.Format(CNLS::GetString(_T("Display profile: %s")), (LPCTSTR)sProfileName);
 	}

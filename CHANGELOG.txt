@@ -49,6 +49,16 @@ Changes:
   quality) uses a finer precalculated table of Little CMS for profiles with lookup tables (49 instead of 33 points
   per axis): about half the error, e.g. up to 7 instead of 10 levels with a display profile with lookup tables, at
   the same speed. Matrix/TRC profiles (nearly all display profiles) are converted as before.
+- DisplayColorProfile=none no longer turns color management off: the display is treated as sRGB, as a monitor
+  without profile. Images with an embedded profile are kept in its color space and converted to sRGB when painted,
+  or with PreciseDisplayColors=true by the high quality resampling filter in floating point. Before, they were
+  converted to sRGB in 8 bit when loaded (about 4% of the colors of an Adobe RGB image 1 level off), and
+  PreciseDisplayColors had no effect. The About dialog says why the display is treated as sRGB.
+- PreciseDisplayColors=true on a display treated as sRGB (no display profile, DisplayColorProfile=none, or Windows
+  color manages the monitor): images without profile are now also converted by the high quality resampling filter,
+  with the sRGB tone curve in floating point, so they are rounded to 8 bit once. Before, the resampled values were
+  rounded to 12 bit integers first, which put about 4% of them 1 level off, mostly in dark tones. At 100% zoom these
+  images are shown unchanged, as before.
 - JPEGView can be compiled with Visual Studio 2026 (toolset v145): std::unordered_map is used instead of
   stdext::hash_map, which the C++ library of Visual Studio 2026 no longer has.
 - DeleteConfirmation is now "Always" by default (was "OnlyWhenNoRecycleBin"), and it also applies to the Del key:
@@ -70,8 +80,9 @@ Changes:
   program, as LICENSE.txt and COPYING.txt are now (they were optional documentation in the installer). The license
   sections of the readme files list the libraries instead of the old list of two, and say "version 2 or later" as
   LICENSE.txt does.
-- CMYK JPEGs and TIFFs with an embedded profile are converted with lcms2 also without display color management
-  (relative colorimetric with black point compensation, as CMYK PSDs), instead of with GDI+ color management.
+- CMYK JPEGs and TIFFs with an embedded profile are always converted with lcms2 (relative colorimetric with black
+  point compensation, as CMYK PSDs). Without display color management (DisplayColorProfile=none, which now treats
+  the display as sRGB instead) they were converted with GDI+ color management.
   CMYK JPEGs with a profile are read with TurboJPEG, which is faster than GDI+.
 - The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
   color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
@@ -92,6 +103,9 @@ Changes:
 Bugs fixed:
 - AutoZoomMode and AutoZoomModeFullscreen: the values None and BookMode were ignored (FitNoZoom was used instead),
   although they are documented in the INI file and written when the settings are saved.
+- A display profile file set in the INI file (DisplayColorProfile=<file name>) was also applied when Windows color
+  manages the monitor itself (HDR or "Automatically manage color for apps"), so the colors were corrected twice. Only
+  DisplayColorProfile=auto checked this.
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
   tone curve instead of the BT.709 curve, which made midtones and shadows too dark. With display color management,

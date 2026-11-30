@@ -298,10 +298,11 @@ namespace {
 		return !data.empty();
 	}
 
-	bool IsDisplayColorManagementEnabled() {
+	// True for DisplayColorProfile=none (also empty or false): no display profile is used, the display is treated as sRGB
+	bool IsDisplayProfileOff() {
 		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
 		sSetting.Trim();
-		return !(sSetting.IsEmpty() || sSetting.CompareNoCase(_T("none")) == 0 || sSetting.CompareNoCase(_T("false")) == 0);
+		return sSetting.IsEmpty() || sSetting.CompareNoCase(_T("none")) == 0 || sSetting.CompareNoCase(_T("false")) == 0;
 	}
 
 	// Profile of the image currently being loaded on this thread, see ICCProfileTransform::CaptureProfile()
@@ -577,7 +578,9 @@ namespace {
 bool ICCProfileTransform::KeepEmbeddedColorSpace() {
 	static volatile int s_nKeep = -1; // evaluated once, the settings do not change at runtime
 	if (s_nKeep < 0) {
-		bool bKeep = CSettingsProvider::This().UseEmbeddedColorProfiles() && IsDisplayColorManagementEnabled() && IsAvailable();
+		// Also with DisplayColorProfile=none (display treated as sRGB): the images are then converted to sRGB when
+		// painted, or by the resampler in floating point (PreciseDisplayColors=true) as on a monitor with a profile
+		bool bKeep = CSettingsProvider::This().UseEmbeddedColorProfiles() && IsAvailable();
 		s_nKeep = bKeep ? 1 : 0;
 	}
 	return s_nKeep == 1;
@@ -973,6 +976,7 @@ std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorP
 void* CDisplayColorProfile::sm_transform = NULL;
 std::vector<unsigned char> CDisplayColorProfile::sm_displayProfile;
 bool CDisplayColorProfile::sm_bEnabled = false;
+CDisplayColorProfile::ESRGBReason CDisplayColorProfile::sm_eSRGBReason = CDisplayColorProfile::SRGB_NoProfile;
 std::vector<CDisplayColorProfile::EmbeddedTransform> CDisplayColorProfile::sm_embeddedTransforms;
 HMONITOR CDisplayColorProfile::sm_hMonitor = NULL;
 bool CDisplayColorProfile::sm_bValid = false;
@@ -1073,16 +1077,21 @@ void CDisplayColorProfile::DeleteDisplayTransform() {
 	sm_embeddedTransforms.clear();
 	sm_displayProfile.clear();
 	sm_bEnabled = false;
+	sm_eSRGBReason = SRGB_NoProfile;
 	sm_sProfileName.Empty();
 }
 
 void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
-	if (!IsDisplayColorManagementEnabled()) {
-		return; // display color management disabled
+	if (!ICCProfileTransform::IsAvailable()) {
+		return; // lcms2.dll not found: no color management
 	}
 	// From here on the display is treated as sRGB unless a usable display profile is found:
 	// images with embedded profiles are then converted to sRGB when painted
 	sm_bEnabled = true;
+	if (IsDisplayProfileOff()) {
+		sm_eSRGBReason = SRGB_SettingNone;
+		return;
+	}
 	CString sSetting = CSettingsProvider::This().DisplayColorProfile();
 	sSetting.Trim();
 
@@ -1092,13 +1101,16 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 	if (hMonitor == NULL || !::GetMonitorInfo(hMonitor, &monitorInfo)) {
 		return;
 	}
+	if (IsAdvancedColorActive(monitorInfo.szDevice)) {
+		// Windows color manages this display (HDR or Auto Color Management): it expects sRGB and converts it to the
+		// display itself, so a display profile - also one set in the INI file - would correct the colors twice
+		sm_eSRGBReason = SRGB_AdvancedColor;
+		return;
+	}
 
 	CString sProfilePath;
 	bool bAuto = sSetting.CompareNoCase(_T("auto")) == 0;
 	if (bAuto) {
-		if (IsAdvancedColorActive(monitorInfo.szDevice)) {
-			return; // Windows color manages this display (HDR or Auto Color Management)
-		}
 		if (!GetSystemMonitorProfile(monitorInfo.szDevice, sProfilePath)) {
 			return;
 		}
@@ -1236,7 +1248,6 @@ namespace {
 	std::mutex s_renderMutex;
 	bool s_bRenderStateValid = false;
 	bool s_bRenderEnabled = false; // display color management is on (CDisplayColorProfile::sm_bEnabled)
-	bool s_bRenderSRGBToDisplay = false; // sRGB images need a conversion (CDisplayColorProfile::sm_transform != NULL)
 	std::shared_ptr<const std::vector<unsigned char>> s_renderDisplayProfile; // empty if the display is treated as sRGB
 	// Cache of the created transforms (also failed attempts, as empty pointer), cleared when the display changes
 	std::vector<std::pair<ICCProfilePtr, DisplayRenderTransformPtr>> s_renderTransforms;
@@ -1433,6 +1444,11 @@ namespace {
 				cmsHTRANSFORM reference = transform;
 				transform = NULL; // owned by pTransform
 				result.reset(pTransform);
+				bool bSRGBImage = profile == NULL || profile->empty();
+				bool bSRGBDisplay = displayProfile == NULL || displayProfile->empty();
+				if (bSRGBImage && bSRGBDisplay) {
+					pTransform->SetSRGBToSRGB(); // linear sRGB to sRGB: only the sRGB tone curve (identity matrix)
+				}
 				if (!bEncodeSRGB) {
 					// matrix/TRC to matrix/TRC (the usual case): fast path, lcms2 evaluates float transforms exactly
 					SetMatrixShaper(pTransform, reference, hIn, hOut);
@@ -1453,15 +1469,13 @@ namespace {
 
 void CDisplayColorProfile::UpdateRenderState() {
 	std::lock_guard<std::mutex> lock(s_renderMutex);
-	bool bSRGBToDisplay = sm_transform != NULL;
 	bool bSameDisplayProfile = sm_displayProfile.empty() ? (s_renderDisplayProfile == NULL) :
 		(s_renderDisplayProfile != NULL && *s_renderDisplayProfile == sm_displayProfile);
-	if (s_bRenderStateValid && s_bRenderEnabled == sm_bEnabled && s_bRenderSRGBToDisplay == bSRGBToDisplay && bSameDisplayProfile) {
+	if (s_bRenderStateValid && s_bRenderEnabled == sm_bEnabled && bSameDisplayProfile) {
 		return; // nothing changed (e.g. reactivation of the application), keep the transforms - the images need not be resampled again
 	}
 	s_bRenderStateValid = true;
 	s_bRenderEnabled = sm_bEnabled;
-	s_bRenderSRGBToDisplay = bSRGBToDisplay;
 	if (sm_displayProfile.empty()) {
 		s_renderDisplayProfile.reset();
 	} else {
@@ -1477,10 +1491,8 @@ DisplayRenderTransformPtr CDisplayColorProfile::GetRenderTransform(const ICCProf
 		if (!s_bRenderStateValid || !s_bRenderEnabled) {
 			return DisplayRenderTransformPtr();
 		}
-		bool bHasProfile = profile != NULL && !profile->empty();
-		if (!bHasProfile && !s_bRenderSRGBToDisplay) {
-			return DisplayRenderTransformPtr(); // sRGB image on a display treated as sRGB
-		}
+		// Also for sRGB images on a display treated as sRGB: the transform then only encodes the resampled linear values
+		// with the sRGB tone curve, in floating point, instead of the 12 bit table of the resampler
 		for (size_t i = 0; i < s_renderTransforms.size(); i++) {
 			if (IsSameProfile(s_renderTransforms[i].first, profile)) {
 				return s_renderTransforms[i].second;
@@ -1551,6 +1563,7 @@ std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* col
 void* CDisplayColorProfile::sm_transform = NULL;
 std::vector<unsigned char> CDisplayColorProfile::sm_displayProfile;
 bool CDisplayColorProfile::sm_bEnabled = false;
+CDisplayColorProfile::ESRGBReason CDisplayColorProfile::sm_eSRGBReason = CDisplayColorProfile::SRGB_NoProfile;
 std::vector<CDisplayColorProfile::EmbeddedTransform> CDisplayColorProfile::sm_embeddedTransforms;
 HMONITOR CDisplayColorProfile::sm_hMonitor = NULL;
 bool CDisplayColorProfile::sm_bValid = false;

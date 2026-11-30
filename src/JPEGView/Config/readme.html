@@ -1187,8 +1187,8 @@
             color management settings ('Color Management' control panel). The profile of the monitor the window is currently
             on is used. Make sure the correct profile is assigned to the monitor there. A different profile file can be set with<br />
             DisplayColorProfile=C:\path\to\profile.icc<br />
-            and display color management can be switched off with DisplayColorProfile=none in the INI file.
-            The conversion is skipped if Windows color manages the monitor itself (HDR or 'Automatically manage color for apps').
+            and the display is treated as sRGB with DisplayColorProfile=none in the INI file.
+            The display is also treated as sRGB if Windows color manages the monitor itself (HDR or 'Automatically manage color for apps').
             Saved and copied images are not affected by this setting.<br />
             Images with an embedded profile (e.g. Display P3 or Adobe RGB photos) are converted directly from their profile to the
             display profile, without clipping them to sRGB first, so their full colors are shown (UseEmbeddedColorProfiles=true, the default).

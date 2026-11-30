@@ -241,7 +241,8 @@ public:
 	const CDisplayRenderTransform* DIBRenderTransform() const { return m_pDIBRenderTransform.get(); }
 
 	// Same as DIBPixelsLastProcessed(true), but never converted to the color space of the display: if the last DIB is
-	// (see IsDIBDisplayEncoded()), it is created again in the color space of the image. For pixels leaving JPEGView.
+	// (see IsDIBDisplayEncoded()), it is created again in the color space of the image - unless both are sRGB
+	// (CDisplayRenderTransform::IsSRGBToSRGB()). For pixels leaving JPEGView.
 	void* DIBPixelsLastProcessedForExport();
 
 	// Embedded ICC profile of the image if its pixels are kept in that color space instead of sRGB
