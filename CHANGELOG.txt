@@ -40,6 +40,11 @@ Changes:
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
   linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded
   once less, and at 100% zoom they are shown exactly as stored (converted to the display only).
+- High quality resampling: the 8 bit values of sRGB images are converted to linear light exactly. The table was
+  rounded to 12 bit integers, up to 20% off for the darkest levels (1 and 2), so dark tones of resampled views
+  were slightly wrong: up to 3 levels in dark channels of saturated colors with PreciseDisplayColors=true. The
+  filter weights of the SSE and AVX2 resampling are no longer rounded to 14 bit fixed point numbers either, which
+  changed pixels next to high contrast edges a little. With PreciseDisplayColors=false, uniform areas are unchanged.
 - DeleteConfirmation is now "Always" by default (was "OnlyWhenNoRecycleBin"), and it also applies to the Del key:
   the default key map assigns the new command IDM_MOVE_TO_RECYCLE_BIN_INI (deletion with the confirmation set by
   DeleteConfirmation) to the Del key, which is also the command of the delete button of the navigation panel.

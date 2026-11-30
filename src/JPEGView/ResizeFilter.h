@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 // Maximal length of filter kernels. The kernels may be shorter but never longer.
 #define MAX_FILTER_LEN 256
 
@@ -112,7 +114,11 @@ private:
 	int m_nFilterLen;
 	int m_nFilterOffset;
 	int16 m_Filter[MAX_FILTER_LEN];
+	double m_FilterD[MAX_FILTER_LEN]; // the same kernel as m_Filter, normalized to a sum of 1 but not rounded (see GetFilter())
 	FilterKernelBlock m_kernels;
+	// Float weights of the kernels of m_kernels (same indices) for the SSE and AVX kernels, from the double weights
+	// instead of the 2.14 fixed point numbers. Only while those are created (see CalculateFilterKernels()).
+	std::vector<std::vector<float>> m_kernelsF;
 	XMMFilterKernelBlock m_kernelsXMM;
 	AVXFilterKernelBlock m_kernelsAVX;
 	FilterSIMDType m_filterSIMDType;
@@ -121,6 +127,8 @@ private:
 	void CalculateFilterKernels();
 	void CalculateXMMFilterKernels();
 	void CalculateAVXFilterKernels();
+	// Element of kernel nKernel of m_kernels for the SSE and AVX kernels, from m_kernelsF
+	float GetFloatKernelElement(int nKernel, int nElement) const;
 
 	// Checks if this filter matches the given parameters
 	bool ParametersMatch(int nSourceSize, int nTargetSize, double dSharpen, EFilterType eFilter, FilterSIMDType filterSIMDType);

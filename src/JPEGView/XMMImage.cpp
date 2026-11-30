@@ -1,7 +1,8 @@
 #include "StdAfx.h"
 #include "XMMImage.h"
 #include "Helpers.h"
-#include "LookupTables.h"	// needed for sRGB8_LinRGB12[256]
+#include "LookupTables.h"	// needed for LinRGB12_sRGB8[4096]
+#include <math.h>
 
 #include <cstddef>
 #include <cstring>
@@ -95,7 +96,12 @@ const CToneCurveLUT* CToneCurveLUT::GetSRGB() {
 		CSRGBToneCurveLUT() {
 			for (int c = 0; c < 3; c++) {
 				for (int i = 0; i < 256; i++) {
-					ToLinear[c][i] = (float)sRGB8_LinRGB12[i];
+					// exact, not rounded to 12 bit integers: these were up to 20% off for the darkest levels (level 1
+					// and 2), which showed with PreciseDisplayColors=true. Rounded to the nearest integer, the values
+					// still give back the same 8 bit value through FromLinear (PreciseDisplayColors=false).
+					double dValue = i / 255.0;
+					double dLinear = (dValue <= 0.04045) ? dValue / 12.92 : pow((dValue + 0.055) / 1.055, 2.4);
+					ToLinear[c][i] = (float)(dLinear * 4095.0);
 				}
 				for (int i = 0; i < 4096; i++) {
 					FromLinear[c][i] = LinRGB12_sRGB8[i];

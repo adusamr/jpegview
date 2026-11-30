@@ -1128,23 +1128,6 @@ void* CBasicProcessing::PointSample(CSize fullTargetSize, CPoint fullTargetOffse
 	return pDIB;
 }
 
-// 8 bit value -> linear light in [0, 1] with the sRGB tone curve (as the sRGB profile of lcms2), not rounded: the sRGB
-// tables of the resampling filter (CToneCurveLUT::GetSRGB()) hold 12 bit integers, which would show at 1:1, e.g. in
-// the dark parts of saturated colors
-static const float (*GetSRGBToLinearExact())[256] {
-	static const struct CTables {
-		float ToLinear[3][256];
-		CTables() {
-			for (int i = 0; i < 256; i++) {
-				double dValue = i / 255.0;
-				float fLinear = (float)((dValue <= 0.04045) ? dValue / 12.92 : pow((dValue + 0.055) / 1.055, 2.4));
-				ToLinear[0][i] = ToLinear[1][i] = ToLinear[2][i] = fLinear;
-			}
-		}
-	} s_tables;
-	return s_tables.ToLinear;
-}
-
 void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTargetSize, CSize sourceSize, const void* pPixels,
 	int nChannels, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve) {
 	if (clippedTargetSize.cx < 1 || clippedTargetSize.cy < 1 ||
@@ -1155,17 +1138,16 @@ void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTarg
 		return NULL;
 	}
 
-	// The tables of a profile's tone curve are exact (not rounded), on the 12 bit scale of the resampling filter
-	float profileTables[3][256];
-	const float (*pToLinear)[256] = GetSRGBToLinearExact();
-	if (pToneCurve != NULL) {
-		for (int c = 0; c < 3; c++) {
-			for (int i = 0; i < 256; i++) {
-				profileTables[c][i] = (float)(pToneCurve->ToLinear[c][i] / 4095.0);
-			}
+	// The tables of the resampling filter (exact, not rounded), from its 12 bit scale to [0, 1]: so 1:1 and the
+	// resampled views decode the pixels identically
+	const CToneCurveLUT* pTables = CToneCurveLUT::Get(pToneCurve);
+	float toLinear[3][256];
+	for (int c = 0; c < 3; c++) {
+		for (int i = 0; i < 256; i++) {
+			toLinear[c][i] = pTables->ToLinear[c][i] * (1.0f / 4095.0f);
 		}
-		pToLinear = profileTables;
 	}
+	const float (*pToLinear)[256] = toLinear;
 
 	uint8* pDIB = new(std::nothrow) uint8[(size_t)clippedTargetSize.cx * 4 * clippedTargetSize.cy];
 	if (pDIB == NULL) return NULL;

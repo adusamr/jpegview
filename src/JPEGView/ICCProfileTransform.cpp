@@ -391,7 +391,7 @@ namespace {
 	}
 
 	// True if the tone curve gives the same linear values as the sRGB tone curve for all 8 bit input values, within
-	// one step of the 12 bit linear values the resampling code works with (see LookupTables.h)
+	// one step of the 12 bit scale of the linear values the resampling code works with (see CToneCurveLUT)
 	bool IsSRGBToneCurve(const cmsToneCurve* curve) {
 		for (int i = 0; i < 256; i++) {
 			double v = i / 255.0;

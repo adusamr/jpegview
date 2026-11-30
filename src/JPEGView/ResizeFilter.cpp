@@ -33,6 +33,28 @@ static void NormalizeFilter(int16* pFilter, int nLen) {
 	}
 }
 
+// Float kernel for the SIMD filters (SSE, AVX): the double weights normalized to a sum of 1 (if the sum is positive,
+// as NormalizeFilter() does), without the rounding to the 2.14 fixed point format of the int16 kernels. That rounding
+// changed the filtered values by up to about 0.0002 (linear light 0..1) at high contrast edges, which shows on very
+// dark pixels next to them, as display tone curves are steep near black.
+static void SetFloatKernel(std::vector<float>& kernel, const double* pFilter, int nLen) {
+	if (nLen <= 0) {
+		kernel.clear();
+		return;
+	}
+	double dSum = 0.0;
+	for (int i = 0; i < nLen; i++) {
+		dSum += pFilter[i];
+	}
+	if (dSum <= 0.0) {
+		dSum = 1.0;
+	}
+	kernel.resize(nLen);
+	for (int i = 0; i < nLen; i++) {
+		kernel[i] = (float)(pFilter[i] / dSum);
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////////////////
 // Filter kernel evaluation
 //////////////////////////////////////////////////////////////////////////////////////
@@ -361,6 +383,10 @@ void CResizeFilter::CalculateFilterKernels() {
 	m_kernels.Indices = new FilterKernel*[m_nTargetSize];
 	m_kernels.Kernels = new FilterKernel[nTotalKernels];
 	memset(m_kernels.Kernels, 0, sizeof(FilterKernel)*nTotalKernels);
+	bool bFloatKernels = m_filterSIMDType != FilterSIMDType_None;
+	if (bFloatKernels) {
+		m_kernelsF.resize(nTotalKernels);
+	}
 
 	// calculate kernels for different fractional values (no border kernels yet)
 	uint32 nIncFrac = 65535/(NUM_KERNELS_RESIZE - 1);
@@ -371,6 +397,9 @@ void CResizeFilter::CalculateFilterKernels() {
 		pThisKernel->FilterOffset = m_nFilterOffset;
 		int16* pKernel = GetFilter((uint16)nKFrac, m_eFilter);
 		memcpy(&(pThisKernel->Kernel), pKernel, m_nFilterLen*sizeof(int16));
+		if (bFloatKernels) {
+			SetFloatKernel(m_kernelsF[i], m_FilterD, m_nFilterLen);
+		}
 		nKFrac += nIncFrac;
 	}
 
@@ -384,6 +413,9 @@ void CResizeFilter::CalculateFilterKernels() {
 			int nFilterLen = m_nFilterLen - (m_nFilterOffset - nXInt);
 			nFilterLen = min(nFilterLen, m_nSourceSize);
 			NormalizeFilter(pBorderFilter, nFilterLen);
+			if (bFloatKernels) {
+				SetFloatKernel(m_kernelsF[nIdxBorderKernel], m_FilterD + (m_nFilterOffset - nXInt), nFilterLen);
+			}
 			FilterKernel* pThisKernel = &(m_kernels.Kernels[nIdxBorderKernel]);
 			pThisKernel->FilterLen = nFilterLen;
 			pThisKernel->FilterOffset = nXInt;
@@ -396,6 +428,9 @@ void CResizeFilter::CalculateFilterKernels() {
 			int nFilterLen =  m_nSourceSize - nXInt + m_nFilterOffset;
 			nFilterLen = min(nFilterLen, m_nSourceSize);
 			NormalizeFilter(pBorderFilter, nFilterLen);
+			if (bFloatKernels) {
+				SetFloatKernel(m_kernelsF[nIdxBorderKernel], m_FilterD, nFilterLen);
+			}
 			FilterKernel* pThisKernel = &(m_kernels.Kernels[nIdxBorderKernel]);
 			pThisKernel->FilterLen = nFilterLen;
 			pThisKernel->FilterOffset = m_nFilterOffset;
@@ -410,6 +445,13 @@ void CResizeFilter::CalculateFilterKernels() {
 		nX += nIncrementX;
 	}
 	m_kernels.NumKernels = nIdxBorderKernel;
+}
+
+float CResizeFilter::GetFloatKernelElement(int nKernel, int nElement) const {
+	if (nKernel < (int)m_kernelsF.size() && nElement < (int)m_kernelsF[nKernel].size()) {
+		return m_kernelsF[nKernel][nElement];
+	}
+	return (float)m_kernels.Kernels[nKernel].Kernel[nElement] / (float)FP_ONE; // not expected, all kernels have float weights
 }
 
 // GF version with 4 x float32 (instead of 8 x int16)
@@ -443,8 +485,9 @@ void CResizeFilter::CalculateXMMFilterKernels() {
 		pCurKernelXMM->FilterLen = nCurFilterLen;
 		pCurKernelXMM->FilterOffset = m_kernels.Kernels[i].FilterOffset;
 		for (int j = 0; j < nCurFilterLen; j++) {
+			float fValue = GetFloatKernelElement(i, j);
 			for (int k = 0; k < 4; k++) {
-				pCurKernelXMM->Kernel[j].valueRepeated[k] = (((float)(m_kernels.Kernels[i].Kernel[j])) / (float)FP_ONE);	// so output should be [0.0...1.0]
+				pCurKernelXMM->Kernel[j].valueRepeated[k] = fValue;	// so output should be [0.0...1.0]
 			}
 		}
 		pCurKernelXMM = (XMMFilterKernel*) ((PTR_INTEGRAL_TYPE)pCurKernelXMM + 32 + sizeof(XMMKernelElement)*nCurFilterLen);
@@ -456,6 +499,7 @@ void CResizeFilter::CalculateXMMFilterKernels() {
 	}
 
 	delete[] pKernelStartAddress;
+	std::vector<std::vector<float>>().swap(m_kernelsF); // copied into the XMM kernels
 }
 
 // GF version with 8 x float32
@@ -494,7 +538,7 @@ void CResizeFilter::CalculateAVXFilterKernels() {
 		pCurKernelAVX->FilterLen = nCurFilterLen;
 		pCurKernelAVX->FilterOffset = m_kernels.Kernels[i].FilterOffset;
 		for (int j = 0; j < nCurFilterLen; j++) {
-			pCurKernelAVX->Kernel[j] = (((float)(m_kernels.Kernels[i].Kernel[j])) / (float)FP_ONE);	// so output should be [0.0...1.0]
+			pCurKernelAVX->Kernel[j] = GetFloatKernelElement(i, j);	// so output should be [0.0...1.0]
 		}
 		pCurKernelAVX = (AVXFilterKernel*) ((PTR_INTEGRAL_TYPE)pCurKernelAVX + AVXKernelSize(nCurFilterLen));
 	}
@@ -505,6 +549,7 @@ void CResizeFilter::CalculateAVXFilterKernels() {
 	}
 
 	delete[] pKernelStartAddress;
+	std::vector<std::vector<float>>().swap(m_kernelsF); // copied into the AVX kernels
 }
 
 void CResizeFilter::CalculateFilterParams(EFilterType eFilter) {
@@ -573,11 +618,13 @@ int16* CResizeFilter::GetFilter(uint16 nFrac, EFilterType eFilter) {
 	int nSum = 0;
 	for (int i = 0; i < m_nFilterLen; i++) {
 		m_Filter[i] = roundToInt16(FP_ONE * dFilter[i] / dSum);
+		m_FilterD[i] = dFilter[i] / dSum;
 		nSum += m_Filter[i];
 	}
 	m_Filter[0] += (int16)(FP_ONE - nSum);
 	for (int j = m_nFilterLen; j < MAX_FILTER_LEN; j++) {
 		m_Filter[j] = 0;
+		m_FilterD[j] = 0.0;
 	}
 	return m_Filter;
 }
