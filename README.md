@@ -1,20 +1,18 @@
 # JPEGView - Image Viewer and Editor
 
-This is a fork of [sylikc/jpegview](https://github.com/sylikc/jpegview) that adds **display color profile support**.
+This is a fork of [sylikc/jpegview](https://github.com/sylikc/jpegview) and [KrokusPokus/JPEGView_L](https://github.com/KrokusPokus/JPEGView_L) that supports display color profiles and more types of image color profiles, and provides `PreciseDisplayColors` option, which improves color accuracy by taking a special code path that avoids 8-bit int rounding errors, sacrificing image adjustment features.
 
-It also includes all changes from [KrokusPokus/JPEGView_L](https://github.com/KrokusPokus/JPEGView_L) (linear-light resampling, CBZ/CB7 support, smooth panning and more) and the changes made in sylikc/jpegview after its last release (1.3.46), which were not released there, see below.
+## Added options
 
-## Display color profiles
-
-Display color profile support and embedded color profile support are enabled by default.
+All color accuracy and color profile options are enabled by default.
 
 | JPEGView.ini Option | Description |
 | ---------- | ----------- |
-| `DisplayColorProfile` | `true` (default): use the profile assigned to the monitor in Windows color management. `false`: no display profile, the display is treated as sRGB. `path: <file>`: an ICC profile file (`.icc`, `.icm`), absolute or relative to the JPEGView folder, e.g. `path: C:\My Profiles\monitor.icc`. Any number of spaces after `path:` is allowed (also none); the file name is the rest of the line, spaces included, so it needs no quotes (quotes are allowed). Other values are ignored. |
-| `ImageColorProfile` | `true` (default): use the ICC profiles embedded in images, and the color information of images without ICC profile: nclx of HEIF/AVIF, cICP (priority over ICC), gAMA and cHRM of PNG, the Adobe RGB marking in the EXIF data of camera JPEGs and RAW previews. `false`: ignore them, RGB images are shown as sRGB. Other JPEGView versions call this setting `UseEmbeddedColorProfiles` (`false` by default in sylikc/jpegview); it is not read, so a value left in a user INI file for them has no effect. |
-| `PreciseDisplayColors` | `true` (default): the high quality resampling filter converts images directly to the display profile, in floating point, so they are rounded to 8 bit only once (at 100% zoom, the 8 bit pixels are converted the same way). Images converted to the wide gamut working space when loaded (CMYK and Lab images, RAW files, lossy JPEG XL images with an ICC profile) keep their pixels with 16 bits per channel for this, as one level of the wide gamut space with 8 bits can be several levels in sRGB. Contrast, brightness, saturation, color balance, auto correction, local density correction, landscape mode and unsharp mask are not available in this mode (sharpen is). `IntermediateDownsampling` is not used in this mode either. `false`: images are converted when painted and all image adjustments are available. |
+| `PreciseDisplayColors` | `true` (default): Improves color accuracy by taking a special code path that avoids 8-bit int rounding errors. To achieve it, image adjustment features are unavailable with this option: contrast, brightness (gamma), saturation, color balance, auto correction, local density correction, landscape mode and unsharp mask (sharpen is available).<br>If your display profile is matrix based, this is fast (if you are unsure about your profile type, usually it's matrix based). If your display profile is LUT based, you may notice this is slow, especially when navigating through many images by holding a key with the next shortcut. This is because JPEGView with this option calculates the float color conversion without optimization (i.e. approximation) to achieve the best accuracy for LUT based profiles. For matrix based profiles, it's fast while achieving almost identical results to the float color conversion without optimization.<br>`false`: Disables this feature. All image adjustment features become available.|
+| `DisplayColorProfile` | `true` (default): Uses the profile assigned to the display in Windows color management.<br> `false`: No display profile, the display is treated as sRGB.<br> `path: <filepath>`: An ICC profile filepath (`.icc`, `.icm`), absolute or relative to the JPEGView folder, e.g. `path: C:\My Profiles\display.icc`. Zero or more spaces between `path:` and `<filepath>` are allowed.|
+| `ImageColorProfile` | `true` (default): Uses the color profiles of images, which include embedded ICC profiles, nclx of HEIF/AVIF, cICP (priority over ICC), gAMA and cHRM of PNG, the Adobe RGB marking in the EXIF data of camera JPEGs and RAW previews.<br> `false`: Ignores them, RGB images are shown as sRGB.|
 
-The display is treated as sRGB when the monitor uses the default sRGB profile or has no profile, with `DisplayColorProfile=false`, and when Windows color manages the monitor itself (HDR or "Automatically manage color for apps"), also if a profile file is set. sRGB images are then shown as they are, images with embedded profiles are converted to sRGB (with `PreciseDisplayColors=true` in floating point by the resampler, as for a display profile).
+The display is treated as sRGB when it has no profile, `DisplayColorProfile` is `false`, or Windows color manages the display itself (HDR or "Automatically manage color for apps").
 
 ## Changes from JPEGView_L
 
