@@ -105,6 +105,7 @@ Crop image
 Crop the image and apply transformation? Cropping cannot be undone!	
 Ctrl + Left mouse	
 Current image	
+16 bits per channel	
 Cyan-Red	
 Darken Highlights	
 Date	

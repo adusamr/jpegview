@@ -112,6 +112,20 @@ const CToneCurveLUT* CToneCurveLUT::GetSRGB() {
 	return &s_lut;
 }
 
+const float* CToneCurveLUT::GetSRGB16ToLinear() {
+	static const struct CSRGB16Table {
+		float Values[65536];
+		CSRGB16Table() {
+			for (int i = 0; i < 65536; i++) {
+				double dValue = i / 65535.0;
+				double dLinear = (dValue <= 0.04045) ? dValue / 12.92 : pow((dValue + 0.055) / 1.055, 2.4);
+				Values[i] = (float)(dLinear * 4095.0);
+			}
+		}
+	} s_table;
+	return s_table.Values;
+}
+
 CXMMImage::CXMMImage(int nWidth, int nHeight, int padding) {
 	Init(nWidth, nHeight, false, padding);
 }
@@ -160,7 +174,9 @@ void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int
 	float* pDst1 = pDst0 + m_nPaddedWidth;
 	float* pDst2 = pDst1 + m_nPaddedWidth;
 	int i = 0;
-	if (nChannels == 4) {
+	if (nChannels == CHANNELS_BGR16) {
+		// 16 bit pixels: converted by ConvertPixels() below
+	} else if (nChannels == 4) {
 		const __m256i ymmMask = _mm256_set1_epi32(0xFF);
 		for (; i + 8 <= m_nWidth; i += 8) {
 			__m256i ymmPixels = _mm256_loadu_si256((const __m256i*)(pSrc + i * 4));
@@ -200,7 +216,20 @@ void CXMMImage::ConvertPixels(float* pDst, const uint8* pSrc, int nChannels, int
 	const float* pLUT0 = pTables->ToLinear[0];
 	const float* pLUT1 = pTables->ToLinear[1];
 	const float* pLUT2 = pTables->ToLinear[2];
-	if (nChannels == 4) {
+	if (nChannels == CHANNELS_BGR16) {
+		// 16 bit B, G, R with the sRGB tone curve (pTables is not used, see CJPEGImage::SetPrecisePixels())
+		const float* pLUT16 = CToneCurveLUT::GetSRGB16ToLinear();
+		const uint16* pSrc16 = (const uint16*)pSrc;
+		for (int i = nFirst; i < nEnd; i++) {
+			int s = i*3;
+			int d = i;
+			pDst[d] = pLUT16[pSrc16[s]];
+			d += m_nPaddedWidth;
+			pDst[d] = pLUT16[pSrc16[s+1]];
+			d += m_nPaddedWidth;
+			pDst[d] = pLUT16[pSrc16[s+2]];
+		}
+	} else if (nChannels == 4) {
 		for (int i = nFirst; i < nEnd; i++) {
 			uint32 sourcePixel = ((uint32*)pSrc)[i];
 			int d = i;

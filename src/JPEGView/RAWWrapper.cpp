@@ -7,6 +7,7 @@
 #include "TJPEGWrapper.h"
 #include "RawMetadata.h"
 #include "MaxImageDef.h"
+#include "BasicProcessing.h"
 
 CJPEGImage* RawReader::ReadImage(LPCTSTR strFileName, bool& bOutOfMemory, bool bGetThumb)
 {
@@ -36,8 +37,11 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 		// With display color management the output keeps colors outside of sRGB: it is encoded in the wide gamut working
 		// space (Rec. 2020 primaries, sRGB tone curve, see ICCProfileTransform::CaptureWideGamutProfile()), else in sRGB
 		bool bWideGamut = ICCProfileTransform::KeepEmbeddedColorSpace();
+		// 16 bit output for the 16 bit copy of the pixels (see ICCProfileTransform::KeepPrecisePixels()), the 8 bit pixels
+		// are rounded from it
+		bool b16Bit = bWideGamut && ICCProfileTransform::KeepPrecisePixels();
 		libraw_output_params_t& params = RawProcessor.imgdata.params;
-		params.output_bps = 8;
+		params.output_bps = b16Bit ? 16 : 8;
 		params.use_camera_wb = 1;      // white balance as shot (LibRaw's default are daylight multipliers)
 		params.no_auto_bright = 1;     // exposure as shot (LibRaw's default brightens by the histogram, clipping 1%)
 		params.gamm[0] = 1.0 / 2.4;    // sRGB tone curve, as the output is shown (LibRaw's default is BT.709)
@@ -77,7 +81,34 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 			bOutOfMemory = true;
 			return NULL;
 		}
-		if (RawProcessor.copy_mem_image(pPixelData, stride, 1) != LIBRAW_SUCCESS) {
+		unsigned char* pPixels16 = NULL;
+		if (bps == 16) {
+			// 16 bit: B, G, R (lines padded to 4 bytes), the 8 bit pixels rounded from it
+			int stride16 = Helpers::DoPadding(width * colors * 2, 4);
+			pPixels16 = new(std::nothrow) unsigned char[(size_t)stride16 * height];
+			if (pPixels16 == NULL || RawProcessor.copy_mem_image(pPixels16, stride16, 1) != LIBRAW_SUCCESS) {
+				bOutOfMemory = pPixels16 == NULL;
+				delete[] pPixels16;
+				delete[] pPixelData;
+				return NULL;
+			}
+			for (int y = 0; y < height; y++) {
+				memset(pPixels16 + (size_t)y * stride16 + (size_t)width * colors * 2, 0, stride16 - width * colors * 2); // padding
+			}
+			if (colors == 3) {
+				CBasicProcessing::Convert48bppTo8Bit(width, height, pPixels16, pPixelData, 3);
+			} else {
+				for (int y = 0; y < height; y++) {
+					const unsigned short* s = (const unsigned short*)(pPixels16 + (size_t)y * stride16);
+					unsigned char* d = pPixelData + (size_t)y * stride;
+					for (int i = 0; i < width * colors; i++) {
+						d[i] = (unsigned char)((s[i] + 128) / 257);
+					}
+				}
+				delete[] pPixels16; // the 16 bit copy is B, G, R only
+				pPixels16 = NULL;
+			}
+		} else if (RawProcessor.copy_mem_image(pPixelData, stride, 1) != LIBRAW_SUCCESS) {
 			delete[] pPixelData;
 			return NULL;
 		}
@@ -94,8 +125,12 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 			RawProcessor.imgdata.other.parsed_gps.latitude, RawProcessor.imgdata.other.parsed_gps.latref, RawProcessor.imgdata.other.parsed_gps.longitude,
 			RawProcessor.imgdata.other.parsed_gps.longref, RawProcessor.imgdata.other.parsed_gps.altitude, RawProcessor.imgdata.other.parsed_gps.altref);
 
-		if (pPixelData)
+		if (pPixelData) {
 			Image = new CJPEGImage(width, height, pPixelData, NULL, colors, 0, IF_CameraRAW, eContainerFormat, bIsAnimation, nFrameIndex, nNumberOfFrames, nFrameTimeMs, NULL, false, metadata);
+			Image->SetPrecisePixels(pPixels16);
+		} else {
+			delete[] pPixels16;
+		}
 	} else if (RawProcessor.is_jpeg_thumb()) {
 		TJSAMP eChromoSubSampling;
 		if (RawProcessor.unpack_thumb() != LIBRAW_SUCCESS) {

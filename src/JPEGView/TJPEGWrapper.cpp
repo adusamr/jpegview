@@ -95,8 +95,15 @@ void * TurboJpeg::ReadImageCMYK(int &width,
 					   bool &outOfMemory,
 					   const void *buffer,
 					   int sizebytes,
-					   void *transformCMYKToBGR)
+					   void *transformCMYKToBGR,
+					   const void *profile16,
+					   unsigned int profileSize16,
+					   int format16,
+					   void **ppPixels16)
 {
+	if (ppPixels16 != NULL) {
+		*ppPixels16 = NULL;
+	}
 	outOfMemory = false;
 	width = height = 0;
 	chromoSubsampling = TJSAMP_420;
@@ -127,10 +134,18 @@ void * TurboJpeg::ReadImageCMYK(int &width,
 				outOfMemory = true;
 				delete[] pPixelData;
 				pPixelData = NULL;
-			} else if (tj3Decompress8(hDecoder, (unsigned char*)buffer, sizebytes, pCMYK, width * 4, TJPF_CMYK) != 0 ||
-				!ICCProfileTransform::DoTransform(transformCMYKToBGR, pCMYK, pPixelData, width, height, width * 4)) {
+			} else if (tj3Decompress8(hDecoder, (unsigned char*)buffer, sizebytes, pCMYK, width * 4, TJPF_CMYK) != 0) {
 				delete[] pPixelData;
 				pPixelData = NULL;
+			} else {
+				void* pPixels16 = (profile16 == NULL || ppPixels16 == NULL) ? NULL : ICCProfileTransform::DoWideGamutTransform16(profile16,
+					profileSize16, (ICCProfileTransform::PixelFormat)format16, pCMYK, pPixelData, width, height, width * 4);
+				if (pPixels16 != NULL) {
+					*ppPixels16 = pPixels16; // pPixelData is filled too
+				} else if (!ICCProfileTransform::DoTransform(transformCMYKToBGR, pCMYK, pPixelData, width, height, width * 4)) {
+					delete[] pPixelData;
+					pPixelData = NULL;
+				}
 			}
 			delete[] pCMYK;
 		}

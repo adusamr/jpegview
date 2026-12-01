@@ -66,6 +66,10 @@ static CString GetDisplayColorsText(CJPEGImage* pImage) {
 		sColorSpace = _T("sRGB");
 	}
 	sText += _T("\n") + CString(CNLS::GetString(_T("Current image"))) + _T(": ") + sColorSpace;
+	if (pImage->HasPrecisePixels()) {
+		// 16 bit copy of the pixels for the conversion to the display (see CJPEGImage::SetPrecisePixels())
+		sText += CString(_T(", ")) + CNLS::GetString(_T("16 bits per channel"));
+	}
 
 	CString sLine, sDifference, sTolerance;
 	sTolerance.Format(_T("%g"), CDisplayRenderTransform::MatrixShaperTolerance());

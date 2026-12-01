@@ -125,6 +125,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 	unsigned int nICCProfileSize = 0;
 	void* transform = NULL;
 	bool bWideGamutTransform = false; // transform to the wide gamut working space, see ICCProfileTransform::CreateWideGamutTransform()
+	void* pPixels16 = NULL; // 16 bit copy of the pixels, see ICCProfileTransform::KeepPrecisePixels()
 	CJPEGImage* Image = NULL;
 	try {
 		long long nFileSize = Helpers::GetFileSize(hFile);
@@ -436,7 +437,11 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			}
 			const unsigned char* pSource = (const unsigned char*)pPixelData;
 			if (bCMYKTransform) {
-				bTransformed = ICCProfileTransform::DoTransform(transform, pSource, pBGR, nWidth, nHeight, nRowSize);
+				if (bWideGamutTransform) {
+					pPixels16 = ICCProfileTransform::DoWideGamutTransform16(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED,
+						pSource, pBGR, nWidth, nHeight, nRowSize);
+				}
+				bTransformed = pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pSource, pBGR, nWidth, nHeight, nRowSize);
 				if (!bTransformed) {
 					// as without profile: R = (1 - C)(1 - K), G = (1 - M)(1 - K), B = (1 - Y)(1 - K), 255 = no ink
 					for (unsigned row = 0; row < nHeight; row++) {
@@ -466,7 +471,12 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			nChannels = 3;
 			nRowSize = nRowSizeBGR;
 		} else {
-			bTransformed = ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+			if (bWideGamutTransform && nColorMode == MODE_Lab && nChannels == 3) {
+				// in place, the 16 bit pixels are complete before the 8 bit pixels are written
+				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_Lab,
+					pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+			}
+			bTransformed = pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
 		}
 
 		if (nChannels == 4) {
@@ -485,6 +495,8 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 		if (bWideGamutTransform && bTransformed) {
 			ICCProfileTransform::CaptureWideGamutProfile();
 		}
+		Image->SetPrecisePixels(pPixels16);
+		pPixels16 = NULL; // owned by the image
 	} catch (...) {
 		delete Image;
 		Image = NULL;
@@ -496,6 +508,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 	delete[] pBuffer;
 	delete[] pEXIFData;
 	delete[] pICCProfile;
+	delete[] static_cast<uint8*>(pPixels16);
 	ICCProfileTransform::DeleteTransform(transform);
 	return Image;
 };

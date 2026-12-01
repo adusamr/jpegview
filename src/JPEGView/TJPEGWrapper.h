@@ -22,13 +22,20 @@ public:
 	// Reads a CMYK (or YCCK) JPEG and converts it with the given lcms2 transform from CMYK to BGR
 	// (see ICCProfileTransform::CreateWideGamutTransform()). Returns data in the same form as ReadImage() with 3 bytes per pixel,
 	// NULL if the image is not a CMYK JPEG or cannot be read.
+	// profile16, format16, ppPixels16: if profile16 is given (the CMYK profile of the transform, format16 its
+	// ICCProfileTransform::PixelFormat), the pixels are converted with 16 bit output instead, see
+	// ICCProfileTransform::DoWideGamutTransform16(): *ppPixels16 receives the 16 bit pixels (NULL if not possible).
 	static void * ReadImageCMYK(int &width,
 						 int &height,
 						 TJSAMP &chromoSubsampling,
 						 bool &outOfMemory,
 						 const void *buffer,
 						 int sizebytes,
-						 void *transformCMYKToBGR);
+						 void *transformCMYKToBGR,
+						 const void *profile16 = NULL,
+						 unsigned int profileSize16 = 0,
+						 int format16 = 0,
+						 void **ppPixels16 = NULL);
 
 	// Compress image data into JPEG stream, returns compressed data.
 	// The returned buffer must be freed with Free()!

@@ -3,6 +3,7 @@
 #include "ICCProfileTransform.h"
 #include "SettingsProvider.h"
 #include "ProcessingThreadPool.h"
+#include "BasicProcessing.h"
 #include <vector>
 #include <mutex>
 #include <math.h>
@@ -786,8 +787,13 @@ bool ICCProfileTransform::IsCMYKProfile(const void* profile, unsigned int size) 
 
 namespace {
 	// Transform from CMYK (embedded profile) or Lab to BGR(A) in the RGB profile outProfile, sRGB if empty
-	// (see ICCProfileTransform::CreateWideGamutTransform())
-	cmsHTRANSFORM CreateToRGBTransform(const void* profile, unsigned int size, ICCProfileTransform::PixelFormat format, const ICCProfilePtr& outProfile) {
+	// (see ICCProfileTransform::CreateWideGamutTransform()). b16BitOutput: 16 bit BGR output (not for FORMAT_LabA),
+	// see ICCProfileTransform::DoWideGamutTransform16()
+	cmsHTRANSFORM CreateToRGBTransform(const void* profile, unsigned int size, ICCProfileTransform::PixelFormat format, const ICCProfilePtr& outProfile,
+		bool b16BitOutput = false) {
+		if (b16BitOutput && format == ICCProfileTransform::FORMAT_LabA) {
+			return NULL;
+		}
 		cmsHTRANSFORM transform = NULL;
 		try {
 			cmsUInt32Number inFormat, outFormat;
@@ -819,6 +825,14 @@ namespace {
 				default:
 					return NULL;
 			}
+			if (b16BitOutput) {
+				// cmsFLAGS_NOCACHE: used on several threads in parallel. cmsFLAGS_NOOPTIMIZE: every pixel is evaluated
+				// with the profiles instead of interpolated in a precalculated table, whose error would show with the
+				// precision of the output (CMYK test image: 2% instead of 22% of the colors 1 or more levels off in sRGB,
+				// 43% with cmsFLAGS_HIGHRESPRECALC). About 8 times slower per pixel, but done in parallel.
+				outFormat = TYPE_BGR_16;
+				flags |= cmsFLAGS_NOCACHE | cmsFLAGS_NOOPTIMIZE;
+			}
 			cmsHPROFILE hOut = (outProfile == NULL) ? cmsCreate_sRGBProfile() :
 				cmsOpenProfileFromMem(outProfile->data(), (cmsUInt32Number)outProfile->size());
 			if (hIn != NULL && hOut != NULL) {
@@ -846,6 +860,47 @@ void* ICCProfileTransform::CreateWideGamutTransform(const void* profile, unsigne
 	}
 	ICCProfilePtr wideGamutProfile = GetWideGamutProfile();
 	return (wideGamutProfile == NULL) ? NULL : CreateToRGBTransform(profile, size, format, wideGamutProfile);
+}
+
+bool ICCProfileTransform::KeepPrecisePixels() {
+	static volatile int s_nKeep = -1; // evaluated once, the settings do not change at runtime
+	if (s_nKeep < 0) {
+		s_nKeep = (KeepEmbeddedColorSpace() && CSettingsProvider::This().PreciseDisplayColors()) ? 1 : 0;
+	}
+	return s_nKeep == 1;
+}
+
+void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
+	const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride) {
+	if (!KeepPrecisePixels() || inputBuffer == NULL || outputBuffer == NULL || width == 0 || height == 0 ||
+		(format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED && format != FORMAT_Lab)) {
+		return NULL;
+	}
+	ICCProfilePtr wideGamutProfile = GetWideGamutProfile();
+	if (wideGamutProfile == NULL) {
+		return NULL;
+	}
+	cmsHTRANSFORM transform = CreateToRGBTransform(profile, size, format, wideGamutProfile, true);
+	if (transform == NULL) {
+		return NULL;
+	}
+	const size_t nStride16 = (size_t)Helpers::DoPadding(width * 6, 4);
+	uint8* pPixels16 = new(std::nothrow) uint8[nStride16 * height];
+	if (pPixels16 != NULL) {
+		memset(pPixels16, 0, nStride16 * height); // padding
+		if (stride == 0) {
+			stride = width * ((format == FORMAT_Lab) ? 3 : 4);
+		}
+		// in parallel, in ranges of lines
+		const uint8* pInput = (const uint8*)inputBuffer;
+		CBasicProcessing::ProcessInParallel(width, height, [=](int nFirstLine, int nEndLine) {
+			cmsDoTransformLineStride(transform, pInput + (size_t)nFirstLine * stride, pPixels16 + (size_t)nFirstLine * nStride16,
+				width, nEndLine - nFirstLine, stride, (cmsUInt32Number)nStride16, 0, 0);
+		});
+		CBasicProcessing::Convert48bppTo8Bit(width, height, pPixels16, outputBuffer, 3);
+	}
+	cmsDeleteTransform(transform);
+	return pPixels16;
 }
 
 bool ICCProfileTransform::CaptureWideGamutProfile() {
@@ -1539,6 +1594,9 @@ bool ICCProfileTransform::IsCMYKProfile(const void* /* profile */, unsigned int 
 void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 bool ICCProfileTransform::CaptureWideGamutProfile() { return false; }
+bool ICCProfileTransform::KeepPrecisePixels() { return false; }
+void* ICCProfileTransform::DoWideGamutTransform16(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */,
+	const void* /* inputBuffer */, void* /* outputBuffer */, unsigned int /* width */, unsigned int /* height */, unsigned int /* stride */) { return NULL; }
 std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */, bool* pbSRGB) {
 	if (pbSRGB != NULL) *pbSRGB = false;
 	return std::vector<unsigned char>();

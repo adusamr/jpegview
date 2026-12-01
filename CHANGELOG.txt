@@ -18,6 +18,18 @@ New features:
   with lookup tables), from its 8 bit values decoded exactly to linear light, multithreaded. Before, the
   8 bit conversion of Little CMS was used at 1:1, which is up to 3-4 levels off for some saturated colors with
   matrix/TRC display profiles, and more with display profiles with lookup tables (up to 15 with a test profile).
+- PreciseDisplayColors=true: images converted to the wide gamut working space when loaded (CMYK JPEGs, TIFFs and
+  PSDs, Lab PSDs, RAW files, lossy JPEG XL images with an ICC profile) also keep their pixels with 16 bits per channel,
+  which the high quality resampling filter and the 100% view convert to the display. With 8 bits, one level of the
+  wide gamut space was up to about 8 levels in sRGB for saturated colors, visible as steps in gradients. CMYK and Lab
+  images are converted for this by Little CMS without its precalculated table, which would add up to a few levels of
+  error (exact, multithreaded; a 24 megapixel CMYK PSD loads in about 1.4 instead of 0.6 seconds); RAW files and
+  JPEG XL images are decoded with 16 bits. Test image (CMYK): ramps of saturated greens at 100% within 1 level of the
+  exact conversion (0.6% of the pixels 1 level off) instead of up to 8 levels (61% off), other colors 2% instead of
+  72% off. The 16 bit pixels need 6 bytes per pixel more memory. Rotating by 90 degrees, mirroring and cropping keep
+  them; free rotation, perspective correction and resizing use the 8 bit pixels from then on. Images with transparency
+  and animations keep 8 bits. The 8 bit pixels of these images (for the other views, saving and copying) are rounded
+  from the 16 bit pixels. The About dialog shows "16 bits per channel".
 - Camera JPEGs shot in Adobe RGB no longer look desaturated: cameras mark Adobe RGB in the EXIF data (color space
   "uncalibrated" with the interoperability index "R03") instead of embedding a profile, which is now recognized.
   The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).

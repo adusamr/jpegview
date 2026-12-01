@@ -65,6 +65,19 @@ public:
 	// The working space has the Rec. 2020 primaries and the sRGB tone curve, it is only used for these images.
 	static bool CaptureWideGamutProfile();
 
+	// True if images converted to the wide gamut working space also keep a 16 bit copy of their pixels for the
+	// floating point conversion to the display (KeepEmbeddedColorSpace() and PreciseDisplayColors=true, see
+	// CJPEGImage::SetPrecisePixels()): with 8 bit, one level of the wide gamut space is a big step in sRGB.
+	static bool KeepPrecisePixels();
+
+	// Same as DoTransform() with a transform from CreateWideGamutTransform() (format FORMAT_CMYK, FORMAT_CMYK_INVERTED
+	// or FORMAT_Lab, from the same profile), but converted with 16 bit output: writes the result rounded to 8 bit BGR
+	// (lines padded to 4 bytes) to outputBuffer and returns the 16 bit BGR pixels for CJPEGImage::SetPrecisePixels()
+	// (allocated with new uint8[], lines padded to 4 bytes). Multithreaded. Returns NULL without writing to outputBuffer
+	// if KeepPrecisePixels() is false or the conversion is not possible: then convert with DoTransform() as before.
+	static void* DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
+		const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride = 0);
+
 	// Creates an RGB ICC profile for the color primaries and transfer characteristics given as CICP code points
 	// (ITU-T H.273, e.g. nclx boxes of HEIF/AVIF images or cICP chunks of PNG images). Returns an empty vector if no
 	// conversion is needed (sRGB, then *pbSRGB is set to true if given) or possible (unsupported primaries, HDR transfer

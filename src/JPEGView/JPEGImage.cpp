@@ -107,6 +107,7 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 	}
 
 	m_pRawMetadata = pRawMetadata;
+	m_pOrigPixels16 = NULL;
 
 	m_nPixelHash = nJPEGHash;
 	m_eImageFormat = eImageFormat;
@@ -183,6 +184,7 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 CJPEGImage::~CJPEGImage(void) {
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = NULL;
+	FreePrecisePixels();
 	FreeHalfSizePixels();
 	delete[] m_pDIBPixels;
 	m_pDIBPixels = NULL;
@@ -324,6 +326,7 @@ void CJPEGImage::FreeUnsharpMaskResources() {
 
 bool CJPEGImage::ApplyUnsharpMaskToOriginalPixels(const CUnsharpMaskParams & unsharpMaskParams) {
 	InvalidateAllCachedPixelData();
+	FreePrecisePixels(); // changes the 8 bit pixels only
 
 	double dStartTime = Helpers::GetExactTickCount();
 
@@ -357,6 +360,7 @@ bool CJPEGImage::RotateOriginalPixels(double dRotation, bool bAutoCrop, bool bKe
 		CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels, CSettingsProvider::This().ColorBackground());
 	if (pRotatedPixels == NULL) return false;
 	delete[] m_pOrigPixels;
+	FreePrecisePixels(); // resampled in 8 bit
 
 	m_nOrigWidth = newSize.cx;
 	m_nOrigHeight = newSize.cy;
@@ -401,6 +405,7 @@ bool CJPEGImage::TrapezoidOriginalPixels(const CTrapezoid& trapezoid, bool bAuto
 		CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels, CSettingsProvider::This().ColorBackground());
 	if (pTransformedPixels == NULL) return false;
 	delete[] m_pOrigPixels;
+	FreePrecisePixels(); // resampled in 8 bit
 
 	m_nOrigWidth = newSize.cx;
 	m_nOrigHeight = newSize.cy;
@@ -460,6 +465,7 @@ bool CJPEGImage::ResizeOriginalPixels(EResizeFilter filter, CSize newSize) {
 	m_nOrigHeight = newHeight;
 	m_nOriginalChannels = 4;
 	m_pOrigPixels = pResizedPixels;
+	FreePrecisePixels(); // resampled in 8 bit
 	MarkAsDestructivelyProcessed();
 	m_bIsProcessedNoParamDB = true;
 
@@ -602,14 +608,20 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 
 	if (fullTargetSize.cx > 65535 || fullTargetSize.cy > 65535) return NULL;
 
+	// The conversions to the display (PreciseDisplayColors=true) use the 16 bit copy of the pixels if there is one. It is
+	// encoded with the sRGB tone curve, so only if the image has no other tone curve (see SetPrecisePixels()).
+	bool bPrecisePixels = pDisplayTransform != NULL && m_pOrigPixels16 != NULL && m_pToneCurveLUT == NULL;
+	const void* pDisplaySourcePixels = bPrecisePixels ? m_pOrigPixels16 : m_pOrigPixels;
+	int nDisplaySourceChannels = bPrecisePixels ? CHANNELS_BGR16 : m_nOriginalChannels;
+
 	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) &&
 		!(eResizeType == NoResize) && (filter>0)) {
 		// For strong downscaling, the cached half size image can be used as source (IntermediateDownsampling=true:
 		// nearly the same result, faster when resampling the same image again, see GetHalfSizeSource())
 		CSize sourceSize(m_nOrigWidth, m_nOrigHeight);
-		const void* pSourcePixels = m_pOrigPixels;
-		int nSourceChannels = m_nOriginalChannels;
-		if (eResizeType == DownSample) {
+		const void* pSourcePixels = pDisplaySourcePixels;
+		int nSourceChannels = nDisplaySourceChannels;
+		if (eResizeType == DownSample && !bPrecisePixels) {
 			const void* pHalfSize = GetHalfSizeSource(fullTargetSize);
 			if (pHalfSize != NULL) {
 				sourceSize = m_HalfSize;
@@ -621,7 +633,7 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		if (SupportsSIMD(cpu)) {
 			if (eResizeType == UpSample) {
 				return CBasicProcessing::SampleUp_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
+					CSize(m_nOrigWidth, m_nOrigHeight), pDisplaySourcePixels, nDisplaySourceChannels, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
 			} else {
 				return CBasicProcessing::SampleDown_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
 					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
@@ -643,7 +655,7 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		} else if (pDisplayTransform != NULL && eResizeType == NoResize) {
 			// 1:1 with PreciseDisplayColors=true: copied and converted to the display like the output of the resampler
 			return CBasicProcessing::CopyToDisplay(targetOffset, clippingSize, CSize(m_nOrigWidth, m_nOrigHeight),
-				m_pOrigPixels, m_nOriginalChannels, pDisplayTransform, m_pToneCurveLUT.get());
+				pDisplaySourcePixels, nDisplaySourceChannels, pDisplayTransform, m_pToneCurveLUT.get());
 		} else {
 			return CBasicProcessing::PointSample(fullTargetSize, targetOffset, clippingSize, 
 				CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels);
@@ -751,6 +763,11 @@ bool CJPEGImage::Rotate(int nRotation) {
 	if (pNewOriginalPixels == NULL) return false;
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
+	if (m_pOrigPixels16 != NULL) {
+		void* pNewPixels16 = CBasicProcessing::Rotate48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, nRotation);
+		FreePrecisePixels(); // also if the rotation failed: the 8 bit pixels are used then
+		m_pOrigPixels16 = pNewPixels16;
+	}
 	if (nRotation != 180) {
 		// swap width and height
 		int nTemp = m_nOrigWidth;
@@ -774,6 +791,11 @@ bool CJPEGImage::Mirror(bool bHorizontally) {
 	if (pNewOriginalPixels == NULL) return false;
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
+	if (m_pOrigPixels16 != NULL) {
+		void* pNewPixels16 = CBasicProcessing::Mirror48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, bHorizontally);
+		FreePrecisePixels();
+		m_pOrigPixels16 = pNewPixels16;
+	}
 	MarkAsDestructivelyProcessed();
 	m_bIsProcessedNoParamDB = true;
 
@@ -794,6 +816,11 @@ bool CJPEGImage::Crop(CRect cropRect) {
 	}
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
+	if (m_pOrigPixels16 != NULL) {
+		void* pNewPixels16 = CBasicProcessing::Crop48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, cropRect);
+		FreePrecisePixels();
+		m_pOrigPixels16 = pNewPixels16;
+	}
 	m_nOrigWidth = cropRect.Width();
 	m_nOrigHeight = cropRect.Height();
 	m_bCropped = true;
@@ -1372,6 +1399,15 @@ void* CJPEGImage::ApplyCorrectionLUTandLDC(const CImageProcessingParams & imageP
 	}
 
 	return pCachedTargetDIB;
+}
+
+void CJPEGImage::SetPrecisePixels(void* pPixels16) {
+	FreePrecisePixels();
+	if (pPixels16 != NULL && (m_bIsThumbnailImage || m_pOrigPixels == NULL)) {
+		delete[] static_cast<uint8*>(pPixels16); // thumbnails are converted to the display when painted (8 bit)
+		return;
+	}
+	m_pOrigPixels16 = pPixels16;
 }
 
 bool CJPEGImage::ConvertSrcTo4Channels() {

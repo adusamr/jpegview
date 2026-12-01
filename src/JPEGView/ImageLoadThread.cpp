@@ -245,6 +245,7 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 	void* transform = NULL;
 	unsigned char* pCMYK = NULL;
 	unsigned char* pDIB = NULL;
+	void* pPixels16 = NULL;
 	try {
 		CComPtr<IWICImagingFactory> pFactory;
 		CComPtr<IWICBitmapDecoder> pDecoder;
@@ -293,10 +294,16 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		pDIB = new(std::nothrow) unsigned char[(size_t)Helpers::DoPadding(nWidth * 3, 4) * nHeight];
 		if (pCMYK == NULL || pDIB == NULL) {
 			isOutOfMemory = true;
-		} else if (SUCCEEDED(pSource->CopyPixels(NULL, nWidth * 4, nWidth * 4 * nHeight, pCMYK)) &&
-			ICCProfileTransform::DoTransform(transform, pCMYK, pDIB, nWidth, nHeight, nWidth * 4)) {
-			pImage = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 3, 0, IF_TIFF, false, nFrameIndex, nFrameCount, 100);
-			pDIB = NULL; // owned by the image
+		} else if (SUCCEEDED(pSource->CopyPixels(NULL, nWidth * 4, nWidth * 4 * nHeight, pCMYK))) {
+			// with 16 bit output for the 16 bit copy of the pixels if wanted (ICCProfileTransform::KeepPrecisePixels())
+			pPixels16 = bWideGamut ? ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
+				ICCProfileTransform::FORMAT_CMYK, pCMYK, pDIB, nWidth, nHeight, nWidth * 4) : NULL;
+			if (pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pCMYK, pDIB, nWidth, nHeight, nWidth * 4)) {
+				pImage = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 3, 0, IF_TIFF, false, nFrameIndex, nFrameCount, 100);
+				pDIB = NULL; // owned by the image
+				pImage->SetPrecisePixels(pPixels16);
+				pPixels16 = NULL; // owned by the image
+			}
 		}
 	} catch (...) {
 		delete pImage;
@@ -305,6 +312,7 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 	ICCProfileTransform::DeleteTransform(transform);
 	delete[] pCMYK;
 	delete[] pDIB;
+	delete[] static_cast<uint8*>(pPixels16);
 	return pImage;
 }
 
@@ -777,6 +785,8 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 			bool bProfileHandled = true;
 			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space or to sRGB, see below
 			bool bCMYKWideGamut = false;
+			std::vector<unsigned char> profileCMYK; // for the 16 bit copy of the pixels (ICCProfileTransform::KeepPrecisePixels())
+			ICCProfileTransform::PixelFormat eFormatCMYK = ICCProfileTransform::FORMAT_CMYK;
 			if (CSettingsProvider::This().UseImageColorProfiles()) {
 				std::vector<unsigned char> iccProfile = GetJPEGICCProfile(pBuffer, nFileSize);
 				unsigned int nProfileSize = (unsigned int)iccProfile.size();
@@ -792,6 +802,10 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						if (bKeepColorSpace) {
 							pTransformCMYK = ICCProfileTransform::CreateWideGamutTransform(iccProfile.data(), nProfileSize, eFormat);
 							bCMYKWideGamut = pTransformCMYK != NULL;
+							if (bCMYKWideGamut && ICCProfileTransform::KeepPrecisePixels()) {
+								profileCMYK = iccProfile;
+								eFormatCMYK = eFormat;
+							}
 						}
 						if (pTransformCMYK == NULL) {
 							pTransformCMYK = ICCProfileTransform::CreateCMYKToSRGBTransform(iccProfile.data(), nProfileSize, eFormat);
@@ -832,7 +846,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 				int nWidth, nHeight;
 				TJSAMP eChromoSubSampling;
 				bool bOutOfMemory;
-				void* pPixelData = TurboJpeg::ReadImageCMYK(nWidth, nHeight, eChromoSubSampling, bOutOfMemory, pBuffer, nFileSize, pTransformCMYK);
+				void* pPixels16 = NULL;
+				void* pPixelData = TurboJpeg::ReadImageCMYK(nWidth, nHeight, eChromoSubSampling, bOutOfMemory, pBuffer, nFileSize, pTransformCMYK,
+					profileCMYK.empty() ? NULL : profileCMYK.data(), (unsigned int)profileCMYK.size(), eFormatCMYK, &pPixels16);
 				if (pPixelData != NULL) {
 					request->Image = new CJPEGImage(nWidth, nHeight, pPixelData,
 						Helpers::FindEXIFBlock(pBuffer, nFileSize), 3,
@@ -842,6 +858,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 					if (bCMYKWideGamut) {
 						ICCProfileTransform::CaptureWideGamutProfile();
 					}
+					request->Image->SetPrecisePixels(pPixels16);
 				} else if (bOutOfMemory) {
 					request->OutOfMemory = true;
 				} else {
@@ -1119,7 +1136,8 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 			int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 			bool bHasAnimation;
 			void* pEXIFData = NULL;
-			uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+			void* pPixels16 = NULL;
+			uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pPixels16);
 			if (pPixelData != NULL) {
 				if (bHasAnimation) {
 					m_sLastJxlFileName = sFileName;
@@ -1127,6 +1145,7 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 				// Multiply alpha value into each AABBGGRR pixel
 				Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_JXL, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
+				request->Image->SetPrecisePixels(pPixels16);
 				free(pEXIFData);
 			} else {
 				DeleteCachedJxlDecoder();
@@ -1728,7 +1747,8 @@ Note on "request->FrameIndex":
 						int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 						bool bHasAnimation = false;
 						void* pEXIFData = NULL;
-						uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+						void* pPixels16 = NULL;
+						uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pPixels16);
 						if (pPixelData != NULL) {
 							if (bHasAnimation) {
 								bZipBufferHandedOver = true; // Decoder caches buffer. Don't free.
@@ -1738,6 +1758,7 @@ Note on "request->FrameIndex":
 							// Multiply alpha value into each AABBGGRR pixel
 							Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 							request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_JXL, EXTRA_MANGA_PARAMS);
+							request->Image->SetPrecisePixels(pPixels16);
 							free(pEXIFData);
 							if (request->Image) bSuccess = true;
 						}

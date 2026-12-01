@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 class CDisplayRenderTransform;
 struct CToneCurveLUT;
 
@@ -72,6 +74,20 @@ public:
 	// by the image readers). The padding bytes of the result are set to zero.
 	static void* Rotate24bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW);
 	static void* Mirror24bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally);
+
+	// Same as Rotate24bpp(), Mirror24bpp() and Crop32bpp() for 48 bpp images: 16 bit B, G, R per pixel, lines padded to
+	// 4 bytes (the 16 bit copy of the pixels, see CJPEGImage::SetPrecisePixels()). The padding bytes are set to zero.
+	static void* Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW);
+	static void* Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally);
+	static void* Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect);
+
+	// Rounds the pixels of a 48 bpp image (see Rotate48bpp()) to 8 bit: writes nChannels = 3 (BGR, lines padded to
+	// 4 bytes) or 4 (BGRA, alpha 255) bytes per pixel to the preallocated pTarget. Multithreaded.
+	static void Convert48bppTo8Bit(int nWidth, int nHeight, const void* pPixels48, void* pTarget, int nChannels);
+
+	// Calls processLines(nFirstLine, nEndLine) for ranges covering the lines 0 to nHeight - 1, in parallel on the
+	// processing thread pool (nWidth: line length in pixels, used to decide if threads are worth it)
+	static void ProcessInParallel(int nWidth, int nHeight, const std::function<void(int, int)>& processLines);
 
 	// Mirror 32 bit DIB vertically inplace
 	static void MirrorVInplace(int nWidth, int nHeight, int nStride, void* pDIBPixels);

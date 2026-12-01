@@ -205,7 +205,17 @@ public:
 	void* OriginalPixels() { return  m_pOrigPixels; }
 	const void* OriginalPixels() const { return m_pOrigPixels; }
 	// remove original pixels from class - OriginalPixels() will return NULL afterwards
-	void DetachOriginalPixels() { m_pOrigPixels = NULL; FreeHalfSizePixels(); }
+	void DetachOriginalPixels() { m_pOrigPixels = NULL; FreeHalfSizePixels(); FreePrecisePixels(); }
+
+	// Gives the image a 16 bit copy of its pixels (takes ownership, allocated with new uint8[]): B, G, R with 16 bits
+	// each, lines padded to 4 bytes, in the color space of the image encoded with the sRGB tone curve (the wide gamut
+	// working space, see ICCProfileTransform::KeepPrecisePixels()). The image must be opaque. It is only used by the
+	// floating point conversion to the display (PreciseDisplayColors=true: high quality resampling and 1:1, see
+	// GetDisplayRenderTransform()) instead of the 8 bit pixels, which are used for everything else. Rotation by multiples
+	// of 90 degrees, mirroring and cropping keep it, other changes of the original pixels drop it.
+	void SetPrecisePixels(void* pPixels16);
+	// True if the image has a 16 bit copy of its pixels (see SetPrecisePixels())
+	bool HasPrecisePixels() const { return m_pOrigPixels16 != NULL; }
 
 	// returns the number of channels in the OriginalPixels (3 or 4, corresponding to 24 bpp and 32 bpp)
 	int OriginalChannels() const { return m_nOriginalChannels; }
@@ -388,6 +398,8 @@ private:
 	// Original pixel data - only rotations and crop are done directly on this data because this is non-destructive
 	// The data is not modified in all other cases
 	void* m_pOrigPixels;
+	// 16 bit copy of the original pixels, NULL if none (see SetPrecisePixels())
+	void* m_pOrigPixels16;
 	void* m_pEXIFData;
 	CRawMetadata* m_pRawMetadata;
 	int m_nEXIFSize;
@@ -557,6 +569,7 @@ private:
 	const void* GetHalfSizeSource(CSize fullTargetSize);
 
 	void FreeHalfSizePixels() { delete[] static_cast<uint8*>(m_pHalfSizePixels); m_pHalfSizePixels = NULL; m_HalfSize = CSize(0, 0); }
+	void FreePrecisePixels() { delete[] static_cast<uint8*>(m_pOrigPixels16); m_pOrigPixels16 = NULL; }
 
 	EResizeType GetResizeType(CSize targetSize, CSize sourceSize);
 

@@ -16,7 +16,8 @@ public:
 		void*& exif, // Pointer to Exif data (must be freed by caller)
 		bool& outOfMemory, // set to true when no memory to read image
 		const void* buffer, // memory address containing jxl compressed data.
-		int sizebytes); // size of jxl compressed data
+		int sizebytes, // size of jxl compressed data
+		void** ppPixels16 = NULL); // receives the 16 bit copy of the pixels if there is one (CJPEGImage::SetPrecisePixels()), else NULL
 
 	static void DeleteCache();
 

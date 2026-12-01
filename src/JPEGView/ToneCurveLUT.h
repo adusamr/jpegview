@@ -18,7 +18,15 @@ struct CToneCurveLUT {
 	static const CToneCurveLUT* GetSRGB();
 	// pLUT, or the sRGB tables if pLUT is NULL
 	static const CToneCurveLUT* Get(const CToneCurveLUT* pLUT) { return (pLUT != NULL) ? pLUT : GetSRGB(); }
+
+	// 16 bit value of the sRGB tone curve -> linear 0..4095 (65536 floats, exact), for the 16 bit copy of the pixels of
+	// some images (CJPEGImage::SetPrecisePixels(), always encoded with the sRGB tone curve)
+	static const float* GetSRGB16ToLinear();
 };
+
+// Passed as number of channels for 16 bit source pixels (B, G, R, 16 bit each, sRGB tone curve, rows padded to 4 bytes,
+// see CJPEGImage::SetPrecisePixels()) instead of 3 or 4: like these, it is the number of bytes per pixel
+const int CHANNELS_BGR16 = 6;
 
 // NULL means the sRGB tone curve
 typedef std::shared_ptr<const CToneCurveLUT> ToneCurveLUTPtr;

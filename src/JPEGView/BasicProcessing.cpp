@@ -281,15 +281,28 @@ public:
 		const float* pB = ToLinear[0];
 		const float* pG = ToLinear[1];
 		const float* pR = ToLinear[2];
+		const float* pLUT16 = CToneCurveLUT::GetSRGB16ToLinear(); // 0..4095
+		const float fScale16 = 1.0f / 4095.0f;
 		for (int y = offsetY; y < offsetY + sizeY; y++) {
 			const uint8* pSrc = (const uint8*)SourcePixels + nSourceLineLen * (size_t)(FullTargetOffset.y + y) + (size_t)FullTargetOffset.x * Channels;
 			float* pDst = pLine;
-			for (int x = 0; x < nWidth; x++) {
-				pDst[0] = pB[pSrc[0]];
-				pDst[1] = pG[pSrc[1]];
-				pDst[2] = pR[pSrc[2]];
-				pSrc += Channels;
-				pDst += 3;
+			if (Channels == CHANNELS_BGR16) {
+				const uint16* pSrc16 = (const uint16*)pSrc;
+				for (int x = 0; x < nWidth; x++) {
+					pDst[0] = pLUT16[pSrc16[0]] * fScale16;
+					pDst[1] = pLUT16[pSrc16[1]] * fScale16;
+					pDst[2] = pLUT16[pSrc16[2]] * fScale16;
+					pSrc16 += 3;
+					pDst += 3;
+				}
+			} else {
+				for (int x = 0; x < nWidth; x++) {
+					pDst[0] = pB[pSrc[0]];
+					pDst[1] = pG[pSrc[1]];
+					pDst[2] = pR[pSrc[2]];
+					pSrc += Channels;
+					pDst += 3;
+				}
 			}
 			DisplayTransform->Convert(pLine, (uint8*)TargetPixels + (size_t)y * nWidth * 4, nWidth);
 		}
@@ -888,6 +901,126 @@ void* CBasicProcessing::Mirror24bpp(int nWidth, int nHeight, const void* pPixels
 	return pTarget;
 }
 
+void CBasicProcessing::ProcessInParallel(int nWidth, int nHeight, const std::function<void(int, int)>& processLines) {
+	ProcessLinesParallel(nWidth, nHeight, processLines);
+}
+
+// 48 bpp pixels: 3 x 16 bit (B, G, R), rows padded to 4 bytes
+static size_t Stride48bpp(int nWidth) {
+	return (size_t)Helpers::DoPadding(nWidth * 6, 4);
+}
+
+void* CBasicProcessing::Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW) {
+	if (pPixels == NULL || (nRotationAngleCW != 90 && nRotationAngleCW != 180 && nRotationAngleCW != 270)) {
+		return NULL;
+	}
+	int nTargetWidth = (nRotationAngleCW == 180) ? nWidth : nHeight;
+	int nTargetHeight = (nRotationAngleCW == 180) ? nHeight : nWidth;
+	const size_t nSrcStride = Stride48bpp(nWidth);
+	const size_t nTgtStride = Stride48bpp(nTargetWidth);
+	uint8* pTarget = new(std::nothrow) uint8[nTgtStride * nTargetHeight];
+	if (pTarget == NULL) return NULL;
+	memset(pTarget, 0, nTgtStride * nTargetHeight); // padding
+	const uint8* pSource = (const uint8*)pPixels;
+	// in target lines: source pixel of target pixel (x, y)
+	ProcessLinesParallel(nTargetWidth, nTargetHeight, [=](int nFirstLine, int nEndLine) {
+		for (int y = nFirstLine; y < nEndLine; y++) {
+			uint16* pTgt = (uint16*)(pTarget + (size_t)y * nTgtStride);
+			for (int x = 0; x < nTargetWidth; x++) {
+				int nSrcX, nSrcY;
+				if (nRotationAngleCW == 90) {
+					nSrcX = y; nSrcY = nHeight - 1 - x;
+				} else if (nRotationAngleCW == 180) {
+					nSrcX = nWidth - 1 - x; nSrcY = nHeight - 1 - y;
+				} else {
+					nSrcX = nWidth - 1 - y; nSrcY = x;
+				}
+				const uint16* pSrc = (const uint16*)(pSource + (size_t)nSrcY * nSrcStride) + (size_t)nSrcX * 3;
+				pTgt[0] = pSrc[0];
+				pTgt[1] = pSrc[1];
+				pTgt[2] = pSrc[2];
+				pTgt += 3;
+			}
+		}
+	});
+	return pTarget;
+}
+
+void* CBasicProcessing::Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally) {
+	if (pPixels == NULL) {
+		return NULL;
+	}
+	const size_t nStride = Stride48bpp(nWidth);
+	uint8* pTarget = new(std::nothrow) uint8[nStride * nHeight];
+	if (pTarget == NULL) return NULL;
+	ProcessLinesParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+		for (int j = nFirstLine; j < nEndLine; j++) {
+			const uint8* pSrcLine = (const uint8*)pPixels + (size_t)(bHorizontally ? j : (nHeight - 1 - j)) * nStride;
+			uint8* pTgtLine = pTarget + (size_t)j * nStride;
+			if (bHorizontally) {
+				memset(pTgtLine, 0, nStride); // padding
+				const uint16* pSrc = (const uint16*)pSrcLine + (size_t)(nWidth - 1) * 3;
+				uint16* pTgt = (uint16*)pTgtLine;
+				for (int i = 0; i < nWidth; i++) {
+					pTgt[0] = pSrc[0];
+					pTgt[1] = pSrc[1];
+					pTgt[2] = pSrc[2];
+					pTgt += 3;
+					pSrc -= 3;
+				}
+			} else {
+				memcpy(pTgtLine, pSrcLine, nStride);
+			}
+		}
+	});
+	return pTarget;
+}
+
+void* CBasicProcessing::Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect) {
+	if (pPixels == NULL || cropRect.Width() <= 0 || cropRect.Height() <= 0 || cropRect.left < 0 || cropRect.top < 0 ||
+		cropRect.right > nWidth || cropRect.bottom > nHeight) {
+		return NULL;
+	}
+	const size_t nSrcStride = Stride48bpp(nWidth);
+	const size_t nTgtStride = Stride48bpp(cropRect.Width());
+	uint8* pTarget = new(std::nothrow) uint8[nTgtStride * cropRect.Height()];
+	if (pTarget == NULL) return NULL;
+	for (int j = 0; j < cropRect.Height(); j++) {
+		uint8* pTgtLine = pTarget + (size_t)j * nTgtStride;
+		memset(pTgtLine, 0, nTgtStride); // padding
+		memcpy(pTgtLine, (const uint8*)pPixels + (size_t)(cropRect.top + j) * nSrcStride + (size_t)cropRect.left * 6, (size_t)cropRect.Width() * 6);
+	}
+	return pTarget;
+}
+
+void CBasicProcessing::Convert48bppTo8Bit(int nWidth, int nHeight, const void* pPixels48, void* pTarget, int nChannels) {
+	if (pPixels48 == NULL || pTarget == NULL || (nChannels != 3 && nChannels != 4)) {
+		return;
+	}
+	const size_t nSrcStride = Stride48bpp(nWidth);
+	const size_t nTgtStride = (size_t)Helpers::DoPadding(nWidth * nChannels, 4);
+	ProcessLinesParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+		for (int j = nFirstLine; j < nEndLine; j++) {
+			const uint16* pSrc = (const uint16*)((const uint8*)pPixels48 + (size_t)j * nSrcStride);
+			uint8* pTgt = (uint8*)pTarget + (size_t)j * nTgtStride;
+			for (int i = 0; i < nWidth; i++) {
+				// v * 255 / 65535 = v / 257, rounded
+				pTgt[0] = (uint8)((pSrc[0] + 128) / 257);
+				pTgt[1] = (uint8)((pSrc[1] + 128) / 257);
+				pTgt[2] = (uint8)((pSrc[2] + 128) / 257);
+				if (nChannels == 4) {
+					pTgt[3] = 0xFF;
+				}
+				pSrc += 3;
+				pTgt += nChannels;
+			}
+			for (size_t p = (size_t)nWidth * nChannels; p < nTgtStride; p++) {
+				((uint8*)pTarget)[(size_t)j * nTgtStride + p] = 0; // padding
+			}
+		}
+	});
+}
+
 void CBasicProcessing::MirrorVInplace(int nWidth, int nHeight, int nStride, void* pDIBPixels) {
 	for (int j = 0; j < (nHeight >> 1); j++) {
 		if ((nStride & 3) == 0) {
@@ -1134,12 +1267,12 @@ void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTarg
 		fullTargetOffset.x < 0 || fullTargetOffset.y < 0 ||
 		clippedTargetSize.cx + fullTargetOffset.x > sourceSize.cx ||
 		clippedTargetSize.cy + fullTargetOffset.y > sourceSize.cy ||
-		pPixels == NULL || pDisplayTransform == NULL || (nChannels != 3 && nChannels != 4)) {
+		pPixels == NULL || pDisplayTransform == NULL || (nChannels != 3 && nChannels != 4 && nChannels != CHANNELS_BGR16)) {
 		return NULL;
 	}
 
 	// The tables of the resampling filter (exact, not rounded), from its 12 bit scale to [0, 1]: so 1:1 and the
-	// resampled views decode the pixels identically
+	// resampled views decode the pixels identically (16 bit pixels: CToneCurveLUT::GetSRGB16ToLinear())
 	const CToneCurveLUT* pTables = CToneCurveLUT::Get(pToneCurve);
 	float toLinear[3][256];
 	for (int c = 0; c < 3; c++) {

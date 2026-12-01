@@ -33,6 +33,7 @@ public:
 	// Converts GetWidth() pixels of a 24 or 32 bpp DIB line (pSrcLine points to the first pixel to convert) into
 	// line nLine of this image (8 bit -> linear 12 bit scale, as float, with the tables of pToneCurve, the sRGB tone curve
 	// if NULL). The padding columns read by the filter (up to the next multiple of 'padding') are set to zero.
+	// nChannels can also be CHANNELS_BGR16: 16 bit pixels with the sRGB tone curve (pToneCurve is not used then).
 	void ConvertLine(int nLine, const uint8* pSrcLine, int nChannels, int padding, const CToneCurveLUT* pToneCurve = NULL);
 	// Same as ConvertLine(), AVX2 implementation (same results)
 	void ConvertLine_AVX(int nLine, const uint8* pSrcLine, int nChannels, int padding, const CToneCurveLUT* pToneCurve = NULL);
