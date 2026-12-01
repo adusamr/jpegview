@@ -1,6 +1,6 @@
 JPEGView Changelog
 ******************
-[Unreleased] TBD
+[26.12.0] 2026-12-01
 New features:
 - New INI setting PreciseDisplayColors (default true): the high quality resampling filter converts images directly to
   the display color profile, in floating point while the pixels are still linear light, so they are rounded to 8 bit
