@@ -40,7 +40,8 @@ Changes:
   with the others, also in LICENSE.txt and in the version information of JPEGView.exe. The version information
   no longer has a company name (it was KrokusPokus).
 - Installer: the publisher (shown in the list of installed apps) is adusamr, the maintainer of this fork, instead of
-  Gernot F (KrokusPokus) of JPEGView_L.
+  Gernot F (KrokusPokus) of JPEGView_L, and the support link is https://github.com/adusamr/jpegview instead of
+  https://github.com/sylikc/jpegview.
 - Images with an embedded profile whose tone curve is not the sRGB curve (e.g. Adobe RGB, ProPhoto RGB, linear) are
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
   linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded
