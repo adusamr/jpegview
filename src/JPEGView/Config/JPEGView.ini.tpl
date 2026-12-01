@@ -328,43 +328,52 @@ AutoRotateEXIF=true
 ; Minimal display time of an image when manually navigating (with keyboard or mouse) (in milliseconds [0..1000 ms])
 MinimalDisplayTime=0
 
-; If true (default), embedded ICC color profiles are used (JPEG, PNG, TIFF, WEBP, AVIF, HEIF, JXL, PSD, RAW, and
-; formats read with WIC like JPEG XR).
-; With display color management (DisplayColorProfile, see below) the image is converted directly from its embedded
-; profile to the display profile when painted, which keeps colors outside of sRGB on wide gamut monitors.
-; CMYK images (JPEG, TIFF, PSD) and Lab PSDs are then converted to a wide gamut RGB working space (Rec. 2020 primaries)
+; Color profiles of the images:
+;   auto : embedded ICC color profiles are used (JPEG, PNG, TIFF, WEBP, AVIF, HEIF, JXL, PSD, RAW, and formats read
+;          with WIC like JPEG XR), and the color information of images without ICC profile, see below (default).
+;   none : embedded profiles and color information are ignored, RGB images are shown as sRGB.
+; Other JPEGView versions call this setting UseEmbeddedColorProfiles (true/false). This version does not read it.
+; The image is converted directly from its embedded profile to the display profile (DisplayColorProfile, see below)
+; when painted, which keeps colors outside of sRGB on wide gamut monitors, or to sRGB if the display is treated as sRGB.
+; CMYK images (JPEG, TIFF, PSD) and Lab PSDs are converted to a wide gamut RGB working space (Rec. 2020 primaries)
 ; instead of sRGB, so their colors outside of sRGB are kept as well.
 ; HEIF and AVIF images without ICC profile use their nclx color information (e.g. Display P3) instead.
 ; PNG images use their cICP chunk (it has priority over an ICC profile, as in the PNG specification) and, without
 ; ICC profile, their gAMA and cHRM chunks. gAMA 1/2.2 without other color information is treated as sRGB.
 ; Camera JPEGs and the previews of RAW files shot in Adobe RGB, which mark this in their EXIF data instead of
 ; embedding a profile, are shown as Adobe RGB.
-; Without display color management (DisplayColorProfile=none), images are converted to sRGB when loaded.
-; CMYK JPEGs and TIFFs are converted with their embedded profile by lcms2 (CMYK JPEGs without profile, or with this
-; option set to false, are read with GDI+, which is slower than TurboJPEG).
-UseEmbeddedColorProfiles=true
+; CMYK JPEGs and TIFFs are converted with their embedded profile by lcms2 (CMYK JPEGs without profile, or with
+; ImageColorProfile=none, are read with GDI+, which is slower than TurboJPEG).
+ImageColorProfile=auto
 
 ; Color profile of the display, used to show colors correctly on wide gamut or calibrated monitors.
 ; Images are converted from sRGB to this profile right before they are painted to the screen.
 ; Saved images, the clipboard and printing are not affected.
 ;   auto : use the ICC profile assigned to the monitor in Windows color management (default).
 ;          The profile of the monitor JPEGView is shown on is used, also when moving the window to another monitor.
-;          Nothing is done if the monitor uses the default sRGB profile, or if Windows color manages the monitor
-;          itself (HDR or "Automatically manage color for apps").
-;   none : no display color management
+;          The display is treated as sRGB if the monitor uses the default sRGB profile or has no profile.
+;   none : no display profile, the display is treated as sRGB
 ;   any other value : file name of an ICC profile (*.icc, *.icm), absolute or relative to the EXE path
-; With UseEmbeddedColorProfiles=true (default), images with embedded profiles are converted directly from their profile
+; If Windows color manages the monitor itself (HDR or "Automatically manage color for apps"), it expects sRGB, so the
+; display is treated as sRGB whatever the setting (a display profile would correct the colors twice).
+; If the display is treated as sRGB, sRGB images are shown as they are and images with embedded profiles are converted
+; to sRGB.
+; With ImageColorProfile=auto (default), images with embedded profiles are converted directly from their profile
 ; to the display profile, so colors outside of sRGB (e.g. Display P3 or Adobe RGB photos) are shown on wide gamut monitors.
 DisplayColorProfile=auto
 
 ; true (default): images are converted to the display color profile (DisplayColorProfile) directly by the high quality
 ; resampling filter, in floating point while the pixels are still linear light, so they are rounded to 8 bit only once.
 ; This avoids the small rounding errors and banding of converting the already resampled 8 bit image a second time.
+; If the display is treated as sRGB (see DisplayColorProfile), images are converted to sRGB the same way; for sRGB
+; images this only rounds the resampled values once instead of through 12 bit integers.
 ; The image adjustments are not available in this mode: contrast, brightness (gamma), saturation, color balance
 ; (C-R, M-G, Y-B), auto color/contrast correction, local density correction (lighten shadows, darken highlights),
 ; landscape mode and unsharp mask. Sharpen stays available, it is part of the resampling filter.
 ; IntermediateDownsampling is not used in this mode either.
-; At 100% zoom and while zooming or panning with low quality resampling, images are converted when painted as before.
+; At 100% zoom the image is converted the same way, from its 8 bit values decoded exactly to linear light.
+; Views that are not resampled with high quality (low quality resampling, e.g. while zooming, rotation, perspective
+; correction) are converted when painted as before.
 ; false: images are converted when they are painted and all image adjustments are available.
 PreciseDisplayColors=true
 

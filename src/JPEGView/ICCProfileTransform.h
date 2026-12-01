@@ -86,7 +86,7 @@ public:
 	// True if images with an embedded RGB profile keep their pixels in the color space of that profile instead of
 	// being converted to sRGB when loaded. They are converted directly to the display profile when painted, so colors
 	// outside of sRGB are not clipped on wide gamut monitors, and to sRGB when saved, copied or printed.
-	// This is the case when UseEmbeddedColorProfiles=true and lcms2.dll is available, whatever DisplayColorProfile is
+	// This is the case when ImageColorProfile=auto and lcms2.dll is available, whatever DisplayColorProfile is
 	// (with DisplayColorProfile=none the display is treated as sRGB, see CDisplayColorProfile).
 	static bool KeepEmbeddedColorSpace();
 

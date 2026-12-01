@@ -246,7 +246,12 @@ CSettingsProvider::CSettingsProvider(void) {
 	m_bAllowFileDeletion = GetBool(_T("AllowFileDeletion"), true);
 	m_bExchangeXButtons = GetBool(_T("ExchangeXButtons"), true);
 	m_bAutoRotateEXIF = GetBool(_T("AutoRotateEXIF"), true);
-	m_bUseEmbeddedColorProfiles = GetBool(_T("UseEmbeddedColorProfiles"), true);
+	// ImageColorProfile: "none" (or "false") turns the embedded color profiles off, any other value is "auto" (default).
+	// Other JPEGView versions call it UseEmbeddedColorProfiles, which is not read: user INI files made for them often
+	// set it to false, their default.
+	CString sImageColorProfile = GetString(_T("ImageColorProfile"), _T("auto"));
+	sImageColorProfile.Trim();
+	m_bUseImageColorProfiles = !(sImageColorProfile.CompareNoCase(_T("none")) == 0 || sImageColorProfile.CompareNoCase(_T("false")) == 0);
 	m_sDisplayColorProfile = GetString(_T("DisplayColorProfile"), _T("auto"));
 	m_bPreciseDisplayColors = GetBool(_T("PreciseDisplayColors"), true);
 	m_nDisplayMonitor = GetInt(_T("DisplayMonitor"), -1, -1, 16);

@@ -23,7 +23,7 @@ New features:
   The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).
 - PNG: the cICP chunk is used (it has priority over the iCCP profile, as in the PNG 3rd edition), and the gAMA and
   cHRM chunks of images without ICC profile. gAMA 1/2.2 without other color information is treated as sRGB, as
-  browsers do. Needs UseEmbeddedColorProfiles=true.
+  browsers do. Needs ImageColorProfile=auto (the default).
 - DNG files: the exposure correction of the BaselineExposure tag is applied (as raw converters do by default), from
   -2 to +3 EV, with highlights compressed instead of clipped when brightening.
 Changes:
@@ -49,6 +49,11 @@ Changes:
   quality) uses a finer precalculated table of Little CMS for profiles with lookup tables (49 instead of 33 points
   per axis): about half the error, e.g. up to 7 instead of 10 levels with a display profile with lookup tables, at
   the same speed. Matrix/TRC profiles (nearly all display profiles) are converted as before.
+- The INI setting UseEmbeddedColorProfiles is now called ImageColorProfile, with the values auto (default: the
+  embedded profiles and the color information of images are used) and none (true and false are accepted too).
+  The old name is not read: user INI files made for other JPEGView versions often contain
+  UseEmbeddedColorProfiles=false, the default of sylikc/jpegview, which turned the embedded profiles off. Such a
+  line stays in the file and has no effect.
 - DisplayColorProfile=none no longer turns color management off: the display is treated as sRGB, as a monitor
   without profile. Images with an embedded profile are kept in its color space and converted to sRGB when painted,
   or with PreciseDisplayColors=true by the high quality resampling filter in floating point. Before, they were
@@ -86,7 +91,7 @@ Changes:
   CMYK JPEGs with a profile are read with TurboJPEG, which is faster than GDI+.
 - The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
   color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
-  that already applied a profile were not affected. Set UseEmbeddedColorProfiles in the INI file instead.
+  that already applied a profile were not affected. Set ImageColorProfile in the INI file instead.
 - INI files are read and written as UTF-8. JPEGView no longer uses the Windows INI functions, which read files in the
   ANSI code page (non-ASCII UTF-8 text garbled), ignore the first section of a file with UTF-8 BOM (all settings lost,
   e.g. after saving the INI file as "UTF-8 with BOM" in an editor) and write characters missing in the ANSI code page
@@ -95,7 +100,7 @@ Changes:
   files are read as before and converted to UTF-8 when JPEGView writes to them.
 - Russian files: all of them are now UTF-8 (the INI files, KeyMap.txt.default_ru, KeyMap-README_ru.html and
   HowToInstall_ru.txt were Windows-1251). The Russian INI files got the color management settings (DisplayColorProfile,
-  PreciseDisplayColors and the current UseEmbeddedColorProfiles description) and the other descriptions they lacked,
+  PreciseDisplayColors and the current ImageColorProfile description) and the other descriptions they lacked,
   KeyMap-README_ru.html the missing commands, and strings_ru.txt the missing translations.
 - Ukrainian files: strings_uk.txt got its 66 missing translations, and readme_uk.html the parts of the English readme
   it lacked (printing, the /ini parameter, changing the image size, the color management FAQ, Windows 10 default apps,

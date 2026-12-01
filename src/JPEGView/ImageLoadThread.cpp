@@ -141,7 +141,7 @@ static EImageFormat GetBitmapFormat(Gdiplus::Bitmap * pBitmap) {
 // True if GDI+ shall apply embedded color profiles when loading. Not the case when the embedded profile is kept
 // with the image and applied when painting (ICCProfileTransform::KeepEmbeddedColorSpace()).
 static bool UseGDIPlusICM() {
-	return CSettingsProvider::This().UseEmbeddedColorProfiles() && !ICCProfileTransform::KeepEmbeddedColorSpace();
+	return CSettingsProvider::This().UseImageColorProfiles() && !ICCProfileTransform::KeepEmbeddedColorSpace();
 }
 
 // Gets the embedded ICC profile of a GDI+ bitmap, empty if none.
@@ -768,7 +768,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 		}
 		unsigned int nNumBytesRead = 0;
 		if (::ReadFile(hFile, pBuffer, nFileSize, (LPDWORD) &nNumBytesRead, NULL) && nNumBytesRead == nFileSize) {
-			// With UseEmbeddedColorProfiles=true, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
+			// With ImageColorProfile=auto, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
 			// decoder can be used: either the profile is kept with the image and applied when painting (display color
 			// management), or the decoded pixels are converted to sRGB with lcms2 by TurboJpeg::ReadImage(). Gray profiles are handled as
 			// RGB profiles (see ICCProfileTransform::CreateTransform()). CMYK images are converted with their profile by lcms2 too.
@@ -777,7 +777,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 			bool bProfileHandled = true;
 			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space or to sRGB, see below
 			bool bCMYKWideGamut = false;
-			if (CSettingsProvider::This().UseEmbeddedColorProfiles()) {
+			if (CSettingsProvider::This().UseImageColorProfiles()) {
 				std::vector<unsigned char> iccProfile = GetJPEGICCProfile(pBuffer, nFileSize);
 				unsigned int nProfileSize = (unsigned int)iccProfile.size();
 				if (iccProfile.empty()) {
@@ -809,7 +809,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 				}
 			}
 			// GDI+ is only used for its color management of profiles JPEGView cannot handle itself
-			bool bUseGDIPlusICM = CSettingsProvider::This().UseEmbeddedColorProfiles() && !bProfileHandled;
+			bool bUseGDIPlusICM = CSettingsProvider::This().UseImageColorProfiles() && !bProfileHandled;
 			bool bUseGDIPlus = bUseGDIPlusICM;
 			if (bUseGDIPlus) {
 				IStream* pStream = NULL;
@@ -1032,7 +1032,7 @@ void CImageLoadThread::ProcessReadPNGRequest(CRequest* request) {
 #ifndef WINXP
 			// libpng reads the embedded profile (iCCP) and lcms2 applies it (see PngReader), so GDI+ is only needed for
 			// color management if lcms2 is not available
-			bool bUseGDIPlus = CSettingsProvider::This().UseEmbeddedColorProfiles() && !ICCProfileTransform::IsAvailable();
+			bool bUseGDIPlus = CSettingsProvider::This().UseImageColorProfiles() && !ICCProfileTransform::IsAvailable();
 			if (bUseCachedDecoder || !bUseGDIPlus || PngReader::MustUseLibpng(pBuffer, nFileSize))
 				pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
 #endif
@@ -1377,7 +1377,7 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 	} else {
 		DeleteCachedGDIBitmap();
 		m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, UseGDIPlusICM());
-		if (CSettingsProvider::This().UseEmbeddedColorProfiles()) {
+		if (CSettingsProvider::This().UseImageColorProfiles()) {
 			// CMYK TIFFs are read with WIC and converted with their profile by lcms2, as CMYK JPEGs and PSDs: to a wide gamut
 			// RGB working space that is kept with the image (display color management), else to sRGB.
 			std::vector<unsigned char> profile = GetGDIPlusICCProfile(pBitmap);

@@ -300,8 +300,8 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 		// Apply ICC Profile
 		bool bCMYKTransform = false; // CMYK with embedded profile, converted with lcms2 to BGR (channels read in C, M, Y, K order)
 		bool bGrayProfile = nColorMode == MODE_Grayscale && nChannels == 1 && pICCProfile != NULL &&
-			CSettingsProvider::This().UseEmbeddedColorProfiles() && ICCProfileTransform::IsRGBProfile(pICCProfile, nICCProfileSize);
-		if (nColorMode == MODE_CMYK && nChannels == 4 && pICCProfile != NULL && CSettingsProvider::This().UseEmbeddedColorProfiles()) {
+			CSettingsProvider::This().UseImageColorProfiles() && ICCProfileTransform::IsRGBProfile(pICCProfile, nICCProfileSize);
+		if (nColorMode == MODE_CMYK && nChannels == 4 && pICCProfile != NULL && CSettingsProvider::This().UseImageColorProfiles()) {
 			// PSD stores CMYK with 255 = no ink. Converted to the wide gamut working space that is kept with the image, else to sRGB.
 			transform = ICCProfileTransform::CreateWideGamutTransform(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED);
 			bWideGamutTransform = transform != NULL;

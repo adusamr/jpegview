@@ -98,7 +98,7 @@ void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int siz
 bool ICCProfileTransform::DoTransform(void* transform, const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride)
 {
 	unsigned int numPixels = width * height;
-	if (transform == NULL || inputBuffer == NULL || outputBuffer == NULL || numPixels == 0 || !CSettingsProvider::This().UseEmbeddedColorProfiles())
+	if (transform == NULL || inputBuffer == NULL || outputBuffer == NULL || numPixels == 0 || !CSettingsProvider::This().UseImageColorProfiles())
 		return false;
 	cmsUInt32Number inFormat = cmsGetTransformInputFormat(transform);
 	int nchannels;
@@ -580,7 +580,7 @@ bool ICCProfileTransform::KeepEmbeddedColorSpace() {
 	if (s_nKeep < 0) {
 		// Also with DisplayColorProfile=none (display treated as sRGB): the images are then converted to sRGB when
 		// painted, or by the resampler in floating point (PreciseDisplayColors=true) as on a monitor with a profile
-		bool bKeep = CSettingsProvider::This().UseEmbeddedColorProfiles() && IsAvailable();
+		bool bKeep = CSettingsProvider::This().UseImageColorProfiles() && IsAvailable();
 		s_nKeep = bKeep ? 1 : 0;
 	}
 	return s_nKeep == 1;
