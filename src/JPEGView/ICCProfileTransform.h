@@ -213,9 +213,10 @@ typedef std::shared_ptr<const CDisplayRenderTransform> DisplayRenderTransformPtr
 // All decoded and processed image data stays in sRGB, only the pixels blitted to the screen are converted,
 // so saving, copying to the clipboard and printing are not affected.
 // The monitor profile is either taken from the Windows color management settings (INI: DisplayColorProfile=true)
-// or from an ICC profile file given in the INI file. The display is treated as sRGB with DisplayColorProfile=false, when
-// Windows color manages the monitor itself (HDR or "Automatically manage color for apps", also with a profile file in the
-// INI file) and when no usable display profile is found: images with embedded profiles are then converted to sRGB.
+// or from an ICC profile file given in the INI file (DisplayColorProfile=path: <file name>). The display is treated as
+// sRGB with DisplayColorProfile=false, when Windows color manages the monitor itself (HDR or "Automatically manage color
+// for apps", also with a profile file in the INI file) and when no usable display profile is found: images with
+// embedded profiles are then converted to sRGB.
 // All methods must be called from the UI thread.
 class CDisplayColorProfile
 {

@@ -249,8 +249,26 @@ CSettingsProvider::CSettingsProvider(void) {
 	// Other JPEGView versions call ImageColorProfile UseEmbeddedColorProfiles, which is not read: user INI files made for
 	// them often set it to false, their default.
 	m_bUseImageColorProfiles = GetBool(_T("ImageColorProfile"), true);
-	// true, false or the file name of a profile (auto and none, the values of version 26.11, are read as true and false)
-	m_sDisplayColorProfile = GetString(_T("DisplayColorProfile"), _T("true"));
+	// DisplayColorProfile: true (default, profile assigned to the monitor in Windows), false or "path: <file name>"
+	// (absolute or relative to the EXE path, the space after "path:" is optional). Other values are ignored.
+	m_bUseDisplayColorProfile = true;
+	m_sDisplayColorProfilePath.Empty();
+	CString sDisplayColorProfile = GetString(_T("DisplayColorProfile"), _T("true"));
+	sDisplayColorProfile.Trim();
+	if (sDisplayColorProfile.CompareNoCase(_T("false")) == 0) {
+		m_bUseDisplayColorProfile = false;
+	} else if (sDisplayColorProfile.Left(5).CompareNoCase(_T("path:")) == 0) {
+		CString sPath = sDisplayColorProfile.Mid(5);
+		sPath.Trim();
+		if (sPath.GetLength() >= 2 && sPath[0] == _T('"') && sPath[sPath.GetLength() - 1] == _T('"')) {
+			sPath = sPath.Mid(1, sPath.GetLength() - 2); // quotes are not needed, but allowed
+			sPath.Trim();
+		}
+		if (!sPath.IsEmpty()) {
+			bool bAbsolutePath = (sPath.GetLength() >= 2 && sPath[1] == _T(':')) || sPath[0] == _T('\\') || sPath[0] == _T('/');
+			m_sDisplayColorProfilePath = bAbsolutePath ? sPath : m_sEXEPath + sPath;
+		}
+	}
 	m_bPreciseDisplayColors = GetBool(_T("PreciseDisplayColors"), true);
 	m_nDisplayMonitor = GetInt(_T("DisplayMonitor"), -1, -1, 16);
 	m_dAutoContrastAmount = GetDouble(_T("AutoContrastCorrectionAmount"), 0.5, 0.0, 1.0);

@@ -298,14 +298,6 @@ namespace {
 		return !data.empty();
 	}
 
-	// True for DisplayColorProfile=false (also none, the value of version 26.11, or empty): no display profile is used,
-	// the display is treated as sRGB
-	bool IsDisplayProfileOff() {
-		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
-		sSetting.Trim();
-		return sSetting.IsEmpty() || sSetting.CompareNoCase(_T("none")) == 0 || sSetting.CompareNoCase(_T("false")) == 0;
-	}
-
 	// Profile of the image currently being loaded on this thread, see ICCProfileTransform::CaptureProfile()
 	thread_local ICCProfilePtr t_capturedProfile;
 
@@ -1089,12 +1081,10 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 	// From here on the display is treated as sRGB unless a usable display profile is found:
 	// images with embedded profiles are then converted to sRGB when painted
 	sm_bEnabled = true;
-	if (IsDisplayProfileOff()) {
-		sm_eSRGBReason = SRGB_SettingOff;
+	if (!CSettingsProvider::This().UseDisplayColorProfile()) {
+		sm_eSRGBReason = SRGB_SettingOff; // DisplayColorProfile=false
 		return;
 	}
-	CString sSetting = CSettingsProvider::This().DisplayColorProfile();
-	sSetting.Trim();
 
 	MONITORINFOEX monitorInfo;
 	memset(&monitorInfo, 0, sizeof(monitorInfo));
@@ -1109,19 +1099,11 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 		return;
 	}
 
-	CString sProfilePath;
-	// true: profile of the monitor in Windows (also auto, the value of version 26.11), else the file name of a profile
-	bool bAuto = sSetting.CompareNoCase(_T("true")) == 0 || sSetting.CompareNoCase(_T("auto")) == 0;
-	if (bAuto) {
-		if (!GetSystemMonitorProfile(monitorInfo.szDevice, sProfilePath)) {
-			return;
-		}
-	} else {
-		sProfilePath = sSetting;
-		bool bAbsolutePath = (sProfilePath.GetLength() >= 2 && sProfilePath[1] == _T(':')) || sProfilePath[0] == _T('\\');
-		if (!bAbsolutePath) {
-			sProfilePath = CSettingsProvider::This().GetEXEPath() + sProfilePath;
-		}
+	// Profile file set with DisplayColorProfile=path: <file name>, else (DisplayColorProfile=true) the profile assigned to
+	// the monitor in Windows
+	CString sProfilePath = CSettingsProvider::This().DisplayColorProfilePath();
+	if (sProfilePath.IsEmpty() && !GetSystemMonitorProfile(monitorInfo.szDevice, sProfilePath)) {
+		return;
 	}
 
 	std::vector<unsigned char> profileData;

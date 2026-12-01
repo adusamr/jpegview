@@ -52,9 +52,9 @@ Changes:
 - The INI setting UseEmbeddedColorProfiles is now called ImageColorProfile (true or false). The old name is not
   read: user INI files made for other JPEGView versions often contain UseEmbeddedColorProfiles=false, the default
   of sylikc/jpegview, which turned the embedded profiles off. Such a line stays in the file and has no effect.
-- DisplayColorProfile takes true (default: the profile assigned to the monitor in Windows) and false (no display
-  profile) like the other settings, or the file name of a profile as before. auto and none, its values in 26.11,
-  are still read as true and false.
+- DisplayColorProfile takes true (default: the profile assigned to the monitor in Windows), false (no display
+  profile) or "path: <file name>" for a profile file, instead of auto, none or the file name. Other values are
+  ignored.
 - DisplayColorProfile=false (none) no longer turns color management off: the display is treated as sRGB, as a monitor
   without profile. Images with an embedded profile are kept in its color space and converted to sRGB when painted,
   or with PreciseDisplayColors=true by the high quality resampling filter in floating point. Before, they were
@@ -109,9 +109,9 @@ Changes:
 Bugs fixed:
 - AutoZoomMode and AutoZoomModeFullscreen: the values None and BookMode were ignored (FitNoZoom was used instead),
   although they are documented in the INI file and written when the settings are saved.
-- A display profile file set in the INI file (DisplayColorProfile=<file name>) was also applied when Windows color
-  manages the monitor itself (HDR or "Automatically manage color for apps"), so the colors were corrected twice. Only
-  DisplayColorProfile=auto (now true) checked this.
+- A display profile file set in the INI file was also applied when Windows color manages the monitor itself (HDR or
+  "Automatically manage color for apps"), so the colors were corrected twice. This was only checked for the profile
+  assigned to the monitor in Windows.
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
   tone curve instead of the BT.709 curve, which made midtones and shadows too dark. With display color management,

@@ -107,7 +107,11 @@ public:
 	bool AutoRotateEXIF() { return m_bAutoRotateEXIF; }
 	bool UseImageColorProfiles() { return m_bUseImageColorProfiles; } // INI: ImageColorProfile
 	// "auto" (monitor profile from Windows color management), "none" or file name of an ICC profile
-	const CString& DisplayColorProfile() { return m_sDisplayColorProfile; }
+	// INI: DisplayColorProfile. False for DisplayColorProfile=false: no display profile, the display is treated as sRGB.
+	bool UseDisplayColorProfile() { return m_bUseDisplayColorProfile; }
+	// Profile file set with DisplayColorProfile=path: <file name> (absolute path), empty for DisplayColorProfile=true
+	// (the profile assigned to the monitor in Windows)
+	const CString& DisplayColorProfilePath() { return m_sDisplayColorProfilePath; }
 	// True if resampled images are converted to the display color space by the resampler (in floating point, rounded
 	// to 8 bit only once). The image adjustments (contrast, gamma, saturation, color balance, auto correction, local
 	// density correction, landscape mode, unsharp mask) are not available then. Evaluated once, cannot change at runtime.
@@ -299,7 +303,8 @@ private:
 	bool m_bExchangeXButtons;
 	bool m_bAutoRotateEXIF;
 	bool m_bUseImageColorProfiles;
-	CString m_sDisplayColorProfile;
+	bool m_bUseDisplayColorProfile;
+	CString m_sDisplayColorProfilePath;
 	bool m_bPreciseDisplayColors;
 	CString m_sACCExclude;
 	CString m_sACCInclude;
