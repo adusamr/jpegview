@@ -519,7 +519,6 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "KrokusPokus"
             VALUE "FileDescription", "JPEGView"
             VALUE "FileVersion", "26.11.6.0"
             VALUE "InternalName", "JPEGView"
