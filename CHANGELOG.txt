@@ -36,6 +36,8 @@ Changes:
   images, the display color profile and PreciseDisplayColors.
 - About dialog: the home page of this fork is https://github.com/adusamr/jpegview, the fork it is based on
   (https://github.com/KrokusPokus/JPEGView_L) is listed separately.
+- About dialog: "JPEGView" instead of "JPEGView (L-Fork)", and the copyright of KrokusPokus (JPEGView_L) is listed
+  with the others, also in LICENSE.txt and in the version information of JPEGView.exe.
 - Images with an embedded profile whose tone curve is not the sRGB curve (e.g. Adobe RGB, ProPhoto RGB, linear) are
   no longer re-encoded with the sRGB tone curve when loaded. The high quality resampling filter converts them to
   linear light with lookup tables built from the tone curves of their profile instead, so their pixels are rounded

@@ -353,7 +353,9 @@ ImageColorProfile=true
 ;          The display is treated as sRGB if the monitor uses the default sRGB profile or has no profile.
 ;   false : no display profile, the display is treated as sRGB
 ;   path: <file name> : this ICC profile file (*.icc, *.icm), absolute or relative to the EXE path, e.g.
-;          DisplayColorProfile=path: C:\Profiles\monitor.icc (the space after "path:" is optional)
+;          DisplayColorProfile=path: C:\My Profiles\monitor.icc
+;          Any number of spaces after "path:" is allowed (also none). The file name is the rest of the line,
+;          spaces included: it needs no quotes (quotes are allowed).
 ; Other values are ignored (true is used).
 ; If Windows color manages the monitor itself (HDR or "Automatically manage color for apps"), it expects sRGB, so the
 ; display is treated as sRGB whatever the setting (a display profile would correct the colors twice).
