@@ -9,7 +9,7 @@ public:
 	// Returns data in the form BGRBGR**********BGR000 where the zeros are padding to 4 byte boundary
 	// An embedded ICC profile is applied (or kept with the image, see ICCProfileTransform::CreateTransform()). Without
 	// embedded profile, the Adobe RGB profile is used if the EXIF data marks the image as Adobe RGB (see
-	// CEXIFReader::IsAdobeRGB()) or bAdobeRGB is true, and ImageColorProfile is on (auto).
+	// CEXIFReader::IsAdobeRGB()) or bAdobeRGB is true, and ImageColorProfile=true.
 	static void * ReadImage(int &width,   // width of the image loaded.
 						 int &height,  // height of the image loaded.
 						 int &bpp,     // BYTES (not bits) PER PIXEL.

@@ -13,7 +13,7 @@
 
 // Color profile of a PNG image from its color chunks, in the order of priority of the PNG specification (3rd edition):
 // cICP, iCCP, sRGB, cHRM/gAMA. Empty if the image is sRGB or has no usable color information. Except for iCCP, the
-// chunks are only used with ImageColorProfile=auto. libpng itself does not change the pixels for these chunks.
+// chunks are only used with ImageColorProfile=true. libpng itself does not change the pixels for these chunks.
 static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_infop info_ptr) {
 	std::vector<unsigned char> profile;
 	bool bUseChunks = CSettingsProvider::This().UseImageColorProfiles();

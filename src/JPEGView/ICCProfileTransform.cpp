@@ -298,7 +298,8 @@ namespace {
 		return !data.empty();
 	}
 
-	// True for DisplayColorProfile=none (also empty or false): no display profile is used, the display is treated as sRGB
+	// True for DisplayColorProfile=false (also none, the value of version 26.11, or empty): no display profile is used,
+	// the display is treated as sRGB
 	bool IsDisplayProfileOff() {
 		CString sSetting = CSettingsProvider::This().DisplayColorProfile();
 		sSetting.Trim();
@@ -578,7 +579,7 @@ namespace {
 bool ICCProfileTransform::KeepEmbeddedColorSpace() {
 	static volatile int s_nKeep = -1; // evaluated once, the settings do not change at runtime
 	if (s_nKeep < 0) {
-		// Also with DisplayColorProfile=none (display treated as sRGB): the images are then converted to sRGB when
+		// Also with DisplayColorProfile=false (display treated as sRGB): the images are then converted to sRGB when
 		// painted, or by the resampler in floating point (PreciseDisplayColors=true) as on a monitor with a profile
 		bool bKeep = CSettingsProvider::This().UseImageColorProfiles() && IsAvailable();
 		s_nKeep = bKeep ? 1 : 0;
@@ -1089,7 +1090,7 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 	// images with embedded profiles are then converted to sRGB when painted
 	sm_bEnabled = true;
 	if (IsDisplayProfileOff()) {
-		sm_eSRGBReason = SRGB_SettingNone;
+		sm_eSRGBReason = SRGB_SettingOff;
 		return;
 	}
 	CString sSetting = CSettingsProvider::This().DisplayColorProfile();
@@ -1109,7 +1110,8 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 	}
 
 	CString sProfilePath;
-	bool bAuto = sSetting.CompareNoCase(_T("auto")) == 0;
+	// true: profile of the monitor in Windows (also auto, the value of version 26.11), else the file name of a profile
+	bool bAuto = sSetting.CompareNoCase(_T("true")) == 0 || sSetting.CompareNoCase(_T("auto")) == 0;
 	if (bAuto) {
 		if (!GetSystemMonitorProfile(monitorInfo.szDevice, sProfilePath)) {
 			return;

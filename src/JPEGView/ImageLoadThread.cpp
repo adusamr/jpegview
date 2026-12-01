@@ -768,7 +768,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 		}
 		unsigned int nNumBytesRead = 0;
 		if (::ReadFile(hFile, pBuffer, nFileSize, (LPDWORD) &nNumBytesRead, NULL) && nNumBytesRead == nFileSize) {
-			// With ImageColorProfile=auto, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
+			// With ImageColorProfile=true, an embedded RGB profile is handled by JPEGView itself, so the fast TurboJPEG
 			// decoder can be used: either the profile is kept with the image and applied when painting (display color
 			// management), or the decoded pixels are converted to sRGB with lcms2 by TurboJpeg::ReadImage(). Gray profiles are handled as
 			// RGB profiles (see ICCProfileTransform::CreateTransform()). CMYK images are converted with their profile by lcms2 too.

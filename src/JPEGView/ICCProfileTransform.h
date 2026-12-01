@@ -86,8 +86,8 @@ public:
 	// True if images with an embedded RGB profile keep their pixels in the color space of that profile instead of
 	// being converted to sRGB when loaded. They are converted directly to the display profile when painted, so colors
 	// outside of sRGB are not clipped on wide gamut monitors, and to sRGB when saved, copied or printed.
-	// This is the case when ImageColorProfile=auto and lcms2.dll is available, whatever DisplayColorProfile is
-	// (with DisplayColorProfile=none the display is treated as sRGB, see CDisplayColorProfile).
+	// This is the case when ImageColorProfile=true and lcms2.dll is available, whatever DisplayColorProfile is
+	// (with DisplayColorProfile=false the display is treated as sRGB, see CDisplayColorProfile).
 	static bool KeepEmbeddedColorSpace();
 
 	// Per thread slot for the embedded profile of the image being loaded (see CreateTransform()).
@@ -212,8 +212,8 @@ typedef std::shared_ptr<const CDisplayRenderTransform> DisplayRenderTransformPtr
 // to the screen into the color space of the monitor the window is currently shown on.
 // All decoded and processed image data stays in sRGB, only the pixels blitted to the screen are converted,
 // so saving, copying to the clipboard and printing are not affected.
-// The monitor profile is either taken from the Windows color management settings (INI: DisplayColorProfile=auto)
-// or from an ICC profile file given in the INI file. The display is treated as sRGB with DisplayColorProfile=none, when
+// The monitor profile is either taken from the Windows color management settings (INI: DisplayColorProfile=true)
+// or from an ICC profile file given in the INI file. The display is treated as sRGB with DisplayColorProfile=false, when
 // Windows color manages the monitor itself (HDR or "Automatically manage color for apps", also with a profile file in the
 // INI file) and when no usable display profile is found: images with embedded profiles are then converted to sRGB.
 // All methods must be called from the UI thread.
@@ -238,7 +238,7 @@ public:
 	// Why the display is treated as sRGB, if it is (shown in the About dialog)
 	enum ESRGBReason {
 		SRGB_NoProfile, // no usable display profile: none or the sRGB profile assigned to the monitor, or the profile file not usable
-		SRGB_SettingNone, // DisplayColorProfile=none
+		SRGB_SettingOff, // DisplayColorProfile=false
 		SRGB_AdvancedColor // Windows color manages the monitor (HDR or "Automatically manage color for apps")
 	};
 	static ESRGBReason SRGBReason() { return sm_eSRGBReason; }

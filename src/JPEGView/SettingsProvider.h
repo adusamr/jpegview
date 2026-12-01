@@ -105,7 +105,7 @@ public:
 	bool WrapAroundFolder() { return m_bWrapAroundFolder; }
 	bool ExchangeXButtons() { return m_bExchangeXButtons; }
 	bool AutoRotateEXIF() { return m_bAutoRotateEXIF; }
-	bool UseImageColorProfiles() { return m_bUseImageColorProfiles; } // INI: ImageColorProfile=auto (not none)
+	bool UseImageColorProfiles() { return m_bUseImageColorProfiles; } // INI: ImageColorProfile
 	// "auto" (monitor profile from Windows color management), "none" or file name of an ICC profile
 	const CString& DisplayColorProfile() { return m_sDisplayColorProfile; }
 	// True if resampled images are converted to the display color space by the resampler (in floating point, rounded

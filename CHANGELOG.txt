@@ -23,7 +23,7 @@ New features:
   The same applies to the JPEG previews of RAW files (also when LibRaw reports Adobe RGB for the RAW file).
 - PNG: the cICP chunk is used (it has priority over the iCCP profile, as in the PNG 3rd edition), and the gAMA and
   cHRM chunks of images without ICC profile. gAMA 1/2.2 without other color information is treated as sRGB, as
-  browsers do. Needs ImageColorProfile=auto (the default).
+  browsers do. Needs ImageColorProfile=true (the default).
 - DNG files: the exposure correction of the BaselineExposure tag is applied (as raw converters do by default), from
   -2 to +3 EV, with highlights compressed instead of clipped when brightening.
 Changes:
@@ -49,17 +49,18 @@ Changes:
   quality) uses a finer precalculated table of Little CMS for profiles with lookup tables (49 instead of 33 points
   per axis): about half the error, e.g. up to 7 instead of 10 levels with a display profile with lookup tables, at
   the same speed. Matrix/TRC profiles (nearly all display profiles) are converted as before.
-- The INI setting UseEmbeddedColorProfiles is now called ImageColorProfile, with the values auto (default: the
-  embedded profiles and the color information of images are used) and none (true and false are accepted too).
-  The old name is not read: user INI files made for other JPEGView versions often contain
-  UseEmbeddedColorProfiles=false, the default of sylikc/jpegview, which turned the embedded profiles off. Such a
-  line stays in the file and has no effect.
-- DisplayColorProfile=none no longer turns color management off: the display is treated as sRGB, as a monitor
+- The INI setting UseEmbeddedColorProfiles is now called ImageColorProfile (true or false). The old name is not
+  read: user INI files made for other JPEGView versions often contain UseEmbeddedColorProfiles=false, the default
+  of sylikc/jpegview, which turned the embedded profiles off. Such a line stays in the file and has no effect.
+- DisplayColorProfile takes true (default: the profile assigned to the monitor in Windows) and false (no display
+  profile) like the other settings, or the file name of a profile as before. auto and none, its values in 26.11,
+  are still read as true and false.
+- DisplayColorProfile=false (none) no longer turns color management off: the display is treated as sRGB, as a monitor
   without profile. Images with an embedded profile are kept in its color space and converted to sRGB when painted,
   or with PreciseDisplayColors=true by the high quality resampling filter in floating point. Before, they were
   converted to sRGB in 8 bit when loaded (about 4% of the colors of an Adobe RGB image 1 level off), and
   PreciseDisplayColors had no effect. The About dialog says why the display is treated as sRGB.
-- PreciseDisplayColors=true on a display treated as sRGB (no display profile, DisplayColorProfile=none, or Windows
+- PreciseDisplayColors=true on a display treated as sRGB (no display profile, DisplayColorProfile=false, or Windows
   color manages the monitor): images without profile are now also converted by the high quality resampling filter,
   with the sRGB tone curve in floating point, so they are rounded to 8 bit once. Before, the resampled values were
   rounded to 12 bit integers first, which put about 4% of them 1 level off, mostly in dark tones. At 100% zoom these
@@ -86,8 +87,8 @@ Changes:
   sections of the readme files list the libraries instead of the old list of two, and say "version 2 or later" as
   LICENSE.txt does.
 - CMYK JPEGs and TIFFs with an embedded profile are always converted with lcms2 (relative colorimetric with black
-  point compensation, as CMYK PSDs). Without display color management (DisplayColorProfile=none, which now treats
-  the display as sRGB instead) they were converted with GDI+ color management.
+  point compensation, as CMYK PSDs). Without display color management (DisplayColorProfile=none in 26.11; now
+  false, which treats the display as sRGB instead) they were converted with GDI+ color management.
   CMYK JPEGs with a profile are read with TurboJPEG, which is faster than GDI+.
 - The key map command IDM_TOGGLE_USE_EMBEDDED_COLOR_PROFILES was removed. It did not work reliably: with display
   color management, whether embedded profiles are kept with the images is decided once at start, and the decoders
@@ -110,7 +111,7 @@ Bugs fixed:
   although they are documented in the INI file and written when the settings are saved.
 - A display profile file set in the INI file (DisplayColorProfile=<file name>) was also applied when Windows color
   manages the monitor itself (HDR or "Automatically manage color for apps"), so the colors were corrected twice. Only
-  DisplayColorProfile=auto checked this.
+  DisplayColorProfile=auto (now true) checked this.
 - RAW files (full size decoding with LibRaw, the default): white balance as set in the camera instead of daylight,
   exposure as shot instead of brightening each image by its histogram (which clipped 1% of the pixels), and the sRGB
   tone curve instead of the BT.709 curve, which made midtones and shadows too dark. With display color management,

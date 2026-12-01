@@ -1176,9 +1176,9 @@
             setting in the INI file to the desired language code. The supported codes are listed in the INI file.<br /><br />
 
             <b>The colors of images do not look the same compared to other viewers and to the Internet browser</b><br />
-            By default, JPEGView uses the color profiles embedded in images. Make sure the following key is not set to none
+            By default, JPEGView uses the color profiles embedded in images. Make sure the following key is not set to false
             in the INI file (also check the user INI file in %APPDATA%\JPEGView): <br />
-            ImageColorProfile=auto<br />
+            ImageColorProfile=true<br />
             Using embedded profiles does not slow down loading of JPEG and PNG images.
             <br /><br />
 
@@ -1187,11 +1187,11 @@
             color management settings ('Color Management' control panel). The profile of the monitor the window is currently
             on is used. Make sure the correct profile is assigned to the monitor there. A different profile file can be set with<br />
             DisplayColorProfile=C:\path\to\profile.icc<br />
-            and the display is treated as sRGB with DisplayColorProfile=none in the INI file.
+            and the display is treated as sRGB with DisplayColorProfile=false in the INI file.
             The display is also treated as sRGB if Windows color manages the monitor itself (HDR or 'Automatically manage color for apps').
             Saved and copied images are not affected by this setting.<br />
             Images with an embedded profile (e.g. Display P3 or Adobe RGB photos) are converted directly from their profile to the
-            display profile, without clipping them to sRGB first, so their full colors are shown (ImageColorProfile=auto, the default).
+            display profile, without clipping them to sRGB first, so their full colors are shown (ImageColorProfile=true, the default).
             <br /><br />
 
             <b>The image set as desktop wallpaper does not span all screens.</b><br />

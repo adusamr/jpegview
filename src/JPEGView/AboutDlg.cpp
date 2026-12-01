@@ -44,8 +44,8 @@ static CString GetDisplayColorsText(CJPEGImage* pImage) {
 	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();
 	if (sProfileName.IsEmpty()) {
 		switch (CDisplayColorProfile::SRGBReason()) {
-			case CDisplayColorProfile::SRGB_SettingNone:
-				sText = CNLS::GetString(_T("Display profile: none (DisplayColorProfile=none), the display is treated as sRGB"));
+			case CDisplayColorProfile::SRGB_SettingOff:
+				sText = CNLS::GetString(_T("Display profile: none (DisplayColorProfile=false), the display is treated as sRGB"));
 				break;
 			case CDisplayColorProfile::SRGB_AdvancedColor:
 				sText = CNLS::GetString(_T("Display profile: none, Windows color manages this display (HDR or automatic color management), it is treated as sRGB"));

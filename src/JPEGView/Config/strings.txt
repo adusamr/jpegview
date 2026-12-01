@@ -128,7 +128,7 @@ Display conversion: none
 Display image (EXIF) information	
 Display profile: %s	
 Display profile: none, the display is treated as sRGB	
-Display profile: none (DisplayColorProfile=none), the display is treated as sRGB	
+Display profile: none (DisplayColorProfile=false), the display is treated as sRGB	
 Display profile: none, Windows color manages this display (HDR or automatic color management), it is treated as sRGB	
 Do you really want to delete the current image file on disk?	
 Do you really want to permanently delete the file %filename%?	
