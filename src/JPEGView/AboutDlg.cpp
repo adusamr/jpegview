@@ -77,10 +77,11 @@ static CString GetWorkingSpaceSourceText(LPCTSTR sFormat16, LPCTSTR sFormat8, bo
 	return FormatString(b16Bit ? sFormat16 : sFormat8, sProfileName);
 }
 
-// What JPEGView knows about the colors of the current image and how it converts them to the display: the color source
-// of the image (see ICCProfileTransform::EColorSource), its profile, how the current view decodes the pixels to linear
-// light and converts them to the display (matrix/TRC fast path or Little CMS in floating point with PreciseDisplayColors=true,
-// see SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in 8 bit when painted), and the display profile.
+// What JPEGView knows about the colors of the current image and how it converts them to the display: the settings for
+// it, the color source of the image (see ICCProfileTransform::EColorSource), its profile, how the current view decodes
+// the pixels to linear light, the display profile and how the pixels are converted to the display (matrix/TRC fast path
+// or Little CMS in floating point with PreciseDisplayColors=true, see SetMatrixShaper() in ICCProfileTransform.cpp, or
+// Little CMS in 8 bit when painted).
 // sFileName: file name of the image (for the archive type of images in archives), can be NULL.
 static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 	CSettingsProvider& sp = CSettingsProvider::This();
@@ -88,7 +89,11 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 	const CDisplayRenderTransform* pTransform = NULL;
 	bool bPaintConversion = false;
 
+	AddLine(sText, _T("PreciseDisplayColors"), sp.PreciseDisplayColors() ? _T("true") : _T("false"));
+	AddLine(sText, _T("LinearFloatWorkingSpace"), sp.LinearFloatWorkingSpace() ? _T("true") : _T("false"));
+
 	if (pImage != NULL) {
+		sText += _T("\n");
 		const ICCProfilePtr& profile = pImage->GetICCProfile();
 		bool bProfile = profile != NULL && !profile->empty();
 		pTransform = pImage->DIBRenderTransform();
@@ -172,16 +177,16 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		}
 		AddLine(sText, _T("Image color source"), sSource);
 
-		// Image profile model and name
+		// Image profile name and type
 		if (bProfile) {
-			CString sModel;
+			CString sType;
 			switch (ICCProfileTransform::GetProfileModel(profile)) {
-				case ICCProfileTransform::PROFILE_MODEL_MATRIX_SRGB_CURVE: sModel = CNLS::GetString(_T("matrix/TRC, sRGB tone curve")); break;
-				case ICCProfileTransform::PROFILE_MODEL_MATRIX_OTHER_CURVE: sModel = CNLS::GetString(_T("matrix/TRC, other tone curve")); break;
-				default: sModel = CNLS::GetString(_T("lookup tables")); break;
+				case ICCProfileTransform::PROFILE_MODEL_MATRIX_SRGB_CURVE: sType = CNLS::GetString(_T("matrix/TRC, sRGB tone curve")); break;
+				case ICCProfileTransform::PROFILE_MODEL_MATRIX_OTHER_CURVE: sType = CNLS::GetString(_T("matrix/TRC, other tone curve")); break;
+				default: sType = CNLS::GetString(_T("lookup tables")); break;
 			}
-			AddLine(sText, _T("Image profile model"), sModel);
 			AddLine(sText, _T("Image profile name"), ICCProfileTransform::GetProfileName(profile));
+			AddLine(sText, _T("Image profile type"), sType);
 		}
 
 		// Image tone curve decoding: the resampler and the 1:1 conversion to the display decode the pixels to linear light
@@ -230,9 +235,6 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		AddLine(sText, _T("Current view"), sView);
 	}
 
-	AddLine(sText, _T("PreciseDisplayColors"), sp.PreciseDisplayColors() ? _T("true") : _T("false"));
-	AddLine(sText, _T("LinearFloatWorkingSpace"), sp.LinearFloatWorkingSpace() ? _T("true") : _T("false"));
-
 	// Display profile
 	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();
 	CString sDisplayType;
@@ -257,12 +259,10 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 				break;
 		}
 	}
-	AddLine(sText, _T("Display profile type"), sDisplayType);
 	if (CDisplayColorProfile::IsEnabled() && !sProfileName.IsEmpty()) {
-		AddLine(sText, _T("Display profile source"), CNLS::GetString(sp.DisplayColorProfilePath().IsEmpty() ?
-			_T("Windows color management") : _T("INI file (DisplayColorProfile=path:)")));
 		AddLine(sText, _T("Display profile name"), sProfileName);
 	}
+	AddLine(sText, _T("Display profile type"), sDisplayType);
 
 	// Display conversion
 	if (pImage != NULL) {

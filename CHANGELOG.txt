@@ -3,13 +3,13 @@ JPEGView Changelog
 [Unreleased] TBD
 Changes:
 - About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item
-  per line: image format, image color source (e.g. embedded ICC profile, nclx, cICP, gAMA and cHRM, Adobe RGB
-  marked in EXIF data, CMYK with the name of its profile converted to the 16-bit or 8-bit Rec.2020 working space,
-  HDR transfer function not supported, converted by GDI+), image profile model (matrix/TRC or lookup tables) and
-  name, how the pixels are decoded to linear light, the current view (100%, resampled with high quality or not),
-  PreciseDisplayColors, display profile type, source and name, and the display conversion (fast path with its
-  largest difference to Little CMS, Little CMS in float and why, or Little CMS in 8 bit when painted).
-  The dialog is larger for this.
+  per line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, image format, image color source (e.g.
+  embedded ICC profile, nclx, cICP, gAMA and cHRM, Adobe RGB marked in EXIF data, CMYK with the name of its profile
+  converted to the 32-bit float linear, 16-bit or 8-bit Rec.2020 working space, HDR transfer function not supported,
+  converted by GDI+), image profile name and type (matrix/TRC or lookup tables), how the pixels are decoded to linear
+  light, the current view (100%, resampled with high quality or not), display profile name and type, and the display
+  conversion (fast path with its largest difference to Little CMS, Little CMS in float and why, or Little CMS in 8
+  bit when painted). The dialog is larger for this.
 - PreciseDisplayColors=true: images with more than 8 bits per channel keep them, with 16 bits per channel in their own
   color space: 16-bit PNGs and TIFFs, AVIF and HEIF images with 10 or 12 bits, JPEG XL images with more than 8 bits
   and lossy JPEG XL images, now also with transparency and animated, and Lab PSDs with transparency. Before, only
