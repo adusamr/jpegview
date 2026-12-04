@@ -61,6 +61,16 @@ Changes:
   conversion, as Little CMS has no float conversion from inverted 8 bit CMYK. The About dialog shows the working space
   and the setting. Lossy JPEG XL images with an original profile are still decoded to the 16-bit working space by
   libjxl, and RAW images keep 16 bits.
+- sRGB profiles are not special anymore: an embedded sRGB profile is applied like any other profile, and an sRGB
+  profile assigned to the display in Windows (or set with DisplayColorProfile=path:) is used like any other display
+  profile. Before, profiles named "sRGB IEC61966-2.1", "sRGB IEC61966-2-1 black scaled" or "sRGB built-in" and the
+  file "sRGB Color Space Profile.icm" were ignored. Images are only shown as stored (sRGB on a display treated as
+  sRGB) if they have no color information (or ImageColorProfile=false) and the display has no profile (or
+  DisplayColorProfile=false, or Windows color manages it). sRGB profiles differ slightly from the sRGB of Little CMS:
+  the colorants of the sRGB profile of Windows by up to 0.0002, which changes colors by up to half an 8 bit step.
+  Color information that only names sRGB (PNG sRGB chunk, cICP or nclx with the sRGB code points) is handled as sRGB
+  as before. A monitor without a profile in the Windows color management settings is recognized with the WCS
+  functions of Windows, as GetICMProfile() returns the sRGB profile of Windows for it.
 
 [26.12.0] 2026-12-01
 New features:

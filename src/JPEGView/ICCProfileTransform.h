@@ -23,7 +23,7 @@ public:
 	};
 
 	// Create a transform from given ICC Profile to standard sRGB color space.
-	// If KeepEmbeddedColorSpace() is true and the profile is a (non sRGB) RGB profile, no transform is created:
+	// If KeepEmbeddedColorSpace() is true and the profile is an RGB profile (sRGB too), no transform is created:
 	// the profile is stored in the per thread capture slot (see GetCapturedProfile()) and NULL is returned,
 	// so the pixels stay in the color space of the embedded profile.
 	// Gray profiles (with a tone curve) are applied as an RGB profile with the same tone curve on all channels: the
@@ -145,16 +145,13 @@ public:
 	static ICCProfilePtr GetCapturedProfile();
 	static void SetCapturedProfile(const ICCProfilePtr& profile);
 
-	// Stores the profile in the capture slot if KeepEmbeddedColorSpace() is true and it is a usable, non sRGB RGB profile.
+	// Stores the profile in the capture slot if KeepEmbeddedColorSpace() is true and it is a usable RGB profile (sRGB too).
 	// Returns true if the profile was captured, i.e. the pixels must not be converted to sRGB.
 	static bool CaptureProfile(const void* profile, unsigned int size);
 
 	// True if the profile is usable and an RGB profile, or a gray profile handled as RGB profile (see CreateTransform()),
 	// i.e. not CMYK or Lab
 	static bool IsRGBProfile(const void* profile, unsigned int size);
-
-	// True if the profile is usable and a standard sRGB profile (converting from it to sRGB changes nothing)
-	static bool IsSRGBProfile(const void* profile, unsigned int size);
 
 	// True if lcms2 (lcms2.dll) can be used. Embedded profiles are then applied by JPEGView itself instead of GDI+.
 	static bool IsAvailable();
@@ -191,7 +188,6 @@ public:
 	enum EColorSource {
 		COLOR_SOURCE_NONE, // no color information: sRGB
 		COLOR_SOURCE_ICC, // embedded ICC profile
-		COLOR_SOURCE_SRGB_ICC, // embedded ICC profile that is sRGB (not kept, see CaptureProfile())
 		COLOR_SOURCE_NCLX, // nclx color information (HEIF/AVIF)
 		COLOR_SOURCE_CICP, // cICP chunk (PNG)
 		COLOR_SOURCE_GAMA_CHRM, // gAMA and cHRM chunks (PNG)
@@ -343,7 +339,7 @@ public:
 
 	// Why the display is treated as sRGB, if it is (shown in the About dialog)
 	enum ESRGBReason {
-		SRGB_NoProfile, // no usable display profile: none or the sRGB profile assigned to the monitor, or the profile file not usable
+		SRGB_NoProfile, // no usable display profile: none assigned to the monitor, or the profile file not usable
 		SRGB_SettingOff, // DisplayColorProfile=false
 		SRGB_AdvancedColor // Windows color manages the monitor (HDR or "Automatically manage color for apps")
 	};

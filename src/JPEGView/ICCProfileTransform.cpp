@@ -24,10 +24,7 @@ namespace {
 }
 
 namespace {
-	// Defined below: true only for the standard sRGB profiles (checked by exact description, not by a text search,
-	// as e.g. "Linear sRGB" profiles share the sRGB primaries but have another tone curve and must be converted)
-	bool IsSRGBProfile(cmsHPROFILE hProfile, const CString& sPath);
-	bool HasOutputLookupTables(cmsHPROFILE hProfile);
+	bool HasOutputLookupTables(cmsHPROFILE hProfile); // defined below
 }
 
 void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int size, PixelFormat format)
@@ -61,12 +58,6 @@ void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int siz
 	if (hInProfile == NULL) {
 		return NULL; // Invalid profile
 	}
-
-    // Already sRGB?
-    if (::IsSRGBProfile(hInProfile, CString())) {
-        cmsCloseProfile(hInProfile);
-        return nullptr;
-    }
 
 	// Create transform from embedded profile to sRGB
 	cmsUInt32Number flags = cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_COPY_ALPHA;
@@ -266,8 +257,49 @@ namespace {
 		return false;
 	}
 
-	// Gets the file name of the ICC profile assigned to the monitor in the Windows color management settings
+	// WCS functions of mscms.dll, loaded when used
+	typedef BOOL (WINAPI *WcsGetUsePerUserProfilesFn)(LPCWSTR, DWORD, PBOOL);
+	typedef BOOL (WINAPI *WcsGetDefaultColorProfileSizeFn)(int, LPCWSTR, int, int, DWORD, PDWORD);
+	const DWORD JV_CLASS_MONITOR = 0x6D6E7472; // 'mntr'
+	const int JV_WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE = 0;
+	const int JV_WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1;
+	const int JV_CPT_ICC = 0;
+	const int JV_CPST_NONE = 4;
+
+	// False if no color profile is assigned to the monitor of this display output in the Windows color management settings
+	// (for the current user or system wide, as Windows uses them). GetICMProfile() cannot tell: for a monitor without
+	// profile it returns the sRGB profile of Windows ("sRGB Color Space Profile.icm"). True if it cannot be determined.
+	bool HasAssignedMonitorProfile(LPCTSTR sGdiDeviceName) {
+		HMODULE hMscms = ::LoadLibraryEx(_T("mscms.dll"), NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+		if (hMscms == NULL) return true;
+		WcsGetUsePerUserProfilesFn pGetUsePerUserProfiles = (WcsGetUsePerUserProfilesFn)::GetProcAddress(hMscms, "WcsGetUsePerUserProfiles");
+		WcsGetDefaultColorProfileSizeFn pGetDefaultProfileSize = (WcsGetDefaultColorProfileSizeFn)::GetProcAddress(hMscms, "WcsGetDefaultColorProfileSize");
+		bool bMonitorFound = false;
+		bool bProfile = false;
+		if (pGetUsePerUserProfiles != NULL && pGetDefaultProfileSize != NULL) {
+			for (DWORD i = 0; !bProfile; i++) {
+				DISPLAY_DEVICE monitor;
+				memset(&monitor, 0, sizeof(monitor));
+				monitor.cb = sizeof(monitor);
+				if (!::EnumDisplayDevices(sGdiDeviceName, i, &monitor, 0)) break;
+				if ((monitor.StateFlags & DISPLAY_DEVICE_ACTIVE) == 0) continue;
+				bMonitorFound = true;
+				// the WCS name of a monitor is the DeviceKey (registry key of its driver)
+				BOOL bPerUser = FALSE;
+				if (!pGetUsePerUserProfiles(monitor.DeviceKey, JV_CLASS_MONITOR, &bPerUser)) bPerUser = FALSE;
+				DWORD nSize = 0;
+				bProfile = pGetDefaultProfileSize(bPerUser ? JV_WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER : JV_WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE,
+					monitor.DeviceKey, JV_CPT_ICC, JV_CPST_NONE, 0, &nSize) && nSize > sizeof(WCHAR);
+			}
+		}
+		::FreeLibrary(hMscms);
+		return bProfile || !bMonitorFound;
+	}
+
+	// Gets the file name of the ICC profile assigned to the monitor in the Windows color management settings.
+	// False if no profile is assigned (see HasAssignedMonitorProfile()).
 	bool GetSystemMonitorProfile(LPCTSTR sGdiDeviceName, CString& sProfilePath) {
+		if (!HasAssignedMonitorProfile(sGdiDeviceName)) return false;
 		HDC hDC = ::CreateDC(_T("DISPLAY"), sGdiDeviceName, NULL, NULL);
 		if (hDC == NULL) return false;
 		std::vector<TCHAR> buffer(MAX_PATH + 1);
@@ -304,22 +336,6 @@ namespace {
 	thread_local ICCProfilePtr t_capturedProfile;
 	// Color source of the image currently being loaded on this thread, see ICCProfileTransform::SetColorSource()
 	thread_local ICCProfileTransform::CColorSource t_colorSource;
-
-	// True if the profile is (most likely) a standard sRGB profile - then no transform is needed
-	bool IsSRGBProfile(cmsHPROFILE hProfile, const CString& sPath) {
-		CString sFileName = sPath.Mid(sPath.ReverseFind(_T('\\')) + 1);
-		if (sFileName.CompareNoCase(_T("sRGB Color Space Profile.icm")) == 0) {
-			return true; // Windows default when no profile is assigned
-		}
-		char description[256] = { 0 };
-		if (cmsGetProfileInfoASCII(hProfile, cmsInfoDescription, "en", "US", description, sizeof(description)) > 0) {
-			if (_stricmp(description, "sRGB IEC61966-2.1") == 0 || _stricmp(description, "sRGB IEC61966-2-1 black scaled") == 0 ||
-				_stricmp(description, "sRGB built-in") == 0) {
-				return true;
-			}
-		}
-		return false;
-	}
 
 	CString GetProfileDisplayName(cmsHPROFILE hProfile, const CString& sPath) {
 		wchar_t description[256] = { 0 };
@@ -644,8 +660,8 @@ bool ICCProfileTransform::CaptureProfile(const void* profile, unsigned int size)
 	try {
 		cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile, size);
 		if (hProfile != NULL) {
-			// sRGB profiles are not kept - these images are handled like images without profile
-			bCapture = cmsGetColorSpace(hProfile) == cmsSigRgbData && !::IsSRGBProfile(hProfile, CString());
+			// all RGB profiles, sRGB profiles too: they are applied like other profiles
+			bCapture = cmsGetColorSpace(hProfile) == cmsSigRgbData;
 			if (bCapture) {
 				// make sure lcms can use the profile, else convert as before (or show unconverted)
 				cmsHPROFILE hSRGB = cmsCreate_sRGBProfile();
@@ -667,8 +683,6 @@ bool ICCProfileTransform::CaptureProfile(const void* profile, unsigned int size)
 	if (t_colorSource.Source == COLOR_SOURCE_NONE || t_colorSource.Source == COLOR_SOURCE_HDR) {
 		if (bCapture) {
 			SetColorSource(COLOR_SOURCE_ICC);
-		} else if (IsSRGBProfile(profile, size)) {
-			SetColorSource(COLOR_SOURCE_SRGB_ICC);
 		}
 	}
 	return bCapture;
@@ -688,19 +702,6 @@ bool ICCProfileTransform::IsRGBProfile(const void* profile, unsigned int size) {
 		}
 	} catch (...) {}
 	return bRGB;
-}
-
-bool ICCProfileTransform::IsSRGBProfile(const void* profile, unsigned int size) {
-	if (profile == NULL || size < 128) return false;
-	bool bSRGB = false;
-	try {
-		cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile, size);
-		if (hProfile != NULL) {
-			bSRGB = cmsGetColorSpace(hProfile) == cmsSigRgbData && ::IsSRGBProfile(hProfile, CString());
-			cmsCloseProfile(hProfile);
-		}
-	} catch (...) {}
-	return bSRGB;
 }
 
 bool ICCProfileTransform::IsAvailable() {
@@ -1402,8 +1403,8 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 		if (hDisplayProfile == NULL) {
 			return; // invalid profile
 		}
-		if (cmsGetColorSpace(hDisplayProfile) != cmsSigRgbData || IsSRGBProfile(hDisplayProfile, sProfilePath)) {
-			// not usable as display profile or identity transform for sRGB images
+		if (cmsGetColorSpace(hDisplayProfile) != cmsSigRgbData) {
+			// not usable as display profile (sRGB profiles are used like other profiles)
 			cmsCloseProfile(hDisplayProfile);
 			return;
 		}
@@ -1827,7 +1828,6 @@ ICCProfilePtr ICCProfileTransform::GetCapturedProfile() { return ICCProfilePtr()
 void ICCProfileTransform::SetCapturedProfile(const ICCProfilePtr& /* profile */) { }
 bool ICCProfileTransform::CaptureProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 bool ICCProfileTransform::IsRGBProfile(const void* /* profile */, unsigned int /* size */) { return false; }
-bool ICCProfileTransform::IsSRGBProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 bool ICCProfileTransform::IsAvailable() { return false; }
 bool ICCProfileTransform::ConvertToSRGB(const ICCProfilePtr& /* profile */, void* /* pixels */, int /* width */, int /* height */, int /* bytesPerPixel */) { return false; }
 ToneCurveLUTPtr ICCProfileTransform::GetToneCurveLUT(const ICCProfilePtr& /* profile */) { return ToneCurveLUTPtr(); }

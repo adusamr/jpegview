@@ -165,8 +165,6 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 				default:
 					if (bProfile) {
 						sSource = CNLS::GetString(_T("embedded ICC profile"));
-					} else if (source.Source == ICCProfileTransform::COLOR_SOURCE_SRGB_ICC) {
-						sSource = CNLS::GetString(_T("embedded sRGB profile, treated as sRGB"));
 					} else if (source.Source == ICCProfileTransform::COLOR_SOURCE_HDR) {
 						sSource = CNLS::GetString(_T("HDR transfer function (PQ or HLG) not supported, treated as sRGB"));
 					} else {
@@ -254,7 +252,7 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 				if (!sp.DisplayColorProfilePath().IsEmpty()) {
 					sDisplayType = FormatString(_T("none, the profile file cannot be used (%s), treated as sRGB"), sp.DisplayColorProfilePath());
 				} else {
-					sDisplayType = CNLS::GetString(_T("none (no profile or the sRGB profile assigned in Windows), treated as sRGB"));
+					sDisplayType = CNLS::GetString(_T("none (no profile assigned in Windows), treated as sRGB"));
 				}
 				break;
 		}

@@ -977,8 +977,8 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 					}
 					bProfileHandled = pTransformCMYK != NULL; // else: Lab profile, unusable CMYK profile, or lcms2 not available
 				} else if (bKeepColorSpace) {
-					ICCProfileTransform::CaptureProfile(iccProfile.data(), nProfileSize); // not captured if sRGB
-				} else if (!ICCProfileTransform::IsSRGBProfile(iccProfile.data(), nProfileSize)) {
+					ICCProfileTransform::CaptureProfile(iccProfile.data(), nProfileSize);
+				} else {
 					// TurboJpeg::ReadImage() converts the pixels to sRGB itself, the transform is only created here to check
 					// that lcms2 can use the profile, else GDI+ color management is used
 					void* pTransformToSRGB = ICCProfileTransform::CreateTransform(iccProfile.data(), nProfileSize, ICCProfileTransform::FORMAT_BGR);
@@ -1589,10 +1589,9 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 				}
 			}
 			// PreciseDisplayColors=true: TIFFs with 16 bits per channel are read with WIC to keep the 16 bit values, if their
-			// pixels stay in their color space (no profile, sRGB, or an RGB profile that is kept with the image)
+			// pixels stay in their color space (no profile, or an RGB profile that is kept with the image)
 			if (bRGBProfile && GetBitmapFormat(pBitmap) == IF_TIFF && ICCProfileTransform::KeepPrecisePixels()) {
-				bool bKept = profile.empty() || ICCProfileTransform::CaptureProfile(profile.data(), (unsigned int)profile.size()) ||
-					ICCProfileTransform::IsSRGBProfile(profile.data(), (unsigned int)profile.size());
+				bool bKept = profile.empty() || ICCProfileTransform::CaptureProfile(profile.data(), (unsigned int)profile.size());
 				bool isOutOfMemory = false;
 				CJPEGImage* pImage = bKept ? ReadHighBitDepthImageWithWIC(sFileName, request->FrameIndex, request->ProcessParams.TransparencyMode, isOutOfMemory) : NULL;
 				if (pImage != NULL) {
