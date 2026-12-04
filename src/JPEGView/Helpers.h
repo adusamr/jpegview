@@ -120,6 +120,12 @@ namespace Helpers {
 	// COLORREF is 0x00bbggrr. 0xFF00000 signals we don't use an override color
 	void BlendAlpha(uint32* pImage32, int nWidth, int nHeight, Helpers::ETransparencyMode TransparencyMode);
 
+	// 16 bit B, G, R, A pixels (8 bytes per pixel, lines not padded, allocated with new uint8[]) of an image decoded with
+	// more than 8 bits per channel (PreciseDisplayColors=true): blended with the background like BlendAlpha() blends the
+	// 8 bit pixels, returned as 16 bit B, G, R pixels (lines padded to 4 bytes, allocated with new uint8[]) for
+	// CJPEGImage::SetPrecisePixels(). Deletes pBGRA16. Returns NULL if pBGRA16 is NULL or out of memory.
+	void* BlendAlphaToBGR48(void* pBGRA16, int nWidth, int nHeight, Helpers::ETransparencyMode TransparencyMode);
+
 	// pixel is ARGB, backgroundColor is BGR. Returns ARGB
 	// [GF] Note: PsdReader::ReadImage() still calls this directly for "blending the K channel in CMYK images".
 	//		Anything else is going through BlendAlpha().

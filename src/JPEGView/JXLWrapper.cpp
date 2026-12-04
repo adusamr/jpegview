@@ -80,7 +80,7 @@ struct JxlReader::jxl_cache {
 	std::vector<uint8_t> exif;
 	int total_frames;
 	bool wide_gamut; // decoded to the wide gamut working space (see SetOutputColorEncoding())
-	bool decode16; // decoded as 16 bit RGB for the 16 bit copy of the pixels (see JxlReader::ReadImage())
+	bool decode16; // decoded as 16 bit RGBA for the 16 bit copy of the pixels (see JxlReader::ReadImage())
 	CString original_profile_name; // name of the original ICC profile if wide_gamut
 };
 
@@ -185,14 +185,14 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 			else
 				frame_time = 0;
 		} else if (status == JXL_DEC_NEED_IMAGE_OUT_BUFFER) {
-			// Opaque still images in the wide gamut working space are decoded as 16 bit RGB for the 16 bit copy of the
-			// pixels (ICCProfileTransform::KeepPrecisePixels(), see ReadImage())
-			cache.decode16 = cache.wide_gamut && cache.info.alpha_bits == 0 && !cache.info.have_animation &&
+			// PreciseDisplayColors=true: lossy images (decoded in floating point) and images with more than 8 bits per
+			// channel are decoded as 16 bit RGBA for the 16 bit copy of the pixels, also with alpha and animated (see ReadImage())
+			cache.decode16 = (!cache.info.uses_original_profile || cache.info.bits_per_sample > 8) &&
 				ICCProfileTransform::KeepPrecisePixels();
 			if (cache.decode16) {
-				format = { 3, JXL_TYPE_UINT16, JXL_NATIVE_ENDIAN, 0 };
+				format = { 4, JXL_TYPE_UINT16, JXL_NATIVE_ENDIAN, 0 };
 			}
-			size_t nBytesPerPixel = cache.decode16 ? 6 : 4;
+			size_t nBytesPerPixel = cache.decode16 ? 8 : 4;
 			size_t buffer_size;
 			if (JXL_DEC_SUCCESS !=
 				JxlDecoderImageOutBufferSize(cache.decoder.get(), &format, &buffer_size)) {
@@ -278,10 +278,10 @@ void* JxlReader::ReadImage(int& width,
 	bool& outOfMemory,
 	const void* buffer,
 	int sizebytes,
-	void** ppPixels16)
+	void** ppBGRA16)
 {
-	if (ppPixels16 != NULL) {
-		*ppPixels16 = NULL;
+	if (ppBGRA16 != NULL) {
+		*ppBGRA16 = NULL;
 	}
 	outOfMemory = false;
 	width = height = 0;
@@ -303,52 +303,41 @@ void* JxlReader::ReadImage(int& width,
 		outOfMemory = true;
 		return NULL;
 	}
-	// Decoded as 16 bit RGB (see DecodeJpegXlOneShot()): the 16 bit copy of the pixels (B, G, R, lines padded to
-	// 4 bytes, see CJPEGImage::SetPrecisePixels()), and the pixels rounded to 8 bit RGBA as decoded otherwise
-	uint8_t* pPixels16 = NULL;
-	if (cache.decode16) {
-		size_t nStride16 = (size_t)Helpers::DoPadding(width * 6, 4);
-		pPixels16 = (ppPixels16 == NULL) ? NULL : new(std::nothrow) uint8_t[nStride16 * height];
-		std::vector<uint8_t> pixels8;
-		pixels8.resize(size);
-		const uint16_t* pRGB16 = (const uint16_t*)pixels.data();
-		uint8_t* pRGBA8 = pixels8.data();
-		int nWidth = width;
-		CBasicProcessing::ProcessInParallel(width, height, [=](int nFirstLine, int nEndLine) {
-			for (int y = nFirstLine; y < nEndLine; y++) {
-				const uint16_t* s = pRGB16 + (size_t)y * nWidth * 3;
-				uint8_t* d8 = pRGBA8 + (size_t)y * nWidth * 4;
-				uint16_t* d16 = (pPixels16 == NULL) ? NULL : (uint16_t*)(pPixels16 + (size_t)y * nStride16);
-				if (d16 != NULL) {
-					memset(d16, 0, nStride16); // padding
-				}
-				for (int x = 0; x < nWidth; x++, s += 3, d8 += 4) {
-					// v * 255 / 65535 = v / 257, rounded
-					d8[0] = (uint8_t)((s[0] + 128) / 257);
-					d8[1] = (uint8_t)((s[1] + 128) / 257);
-					d8[2] = (uint8_t)((s[2] + 128) / 257);
-					d8[3] = 0xFF;
-					if (d16 != NULL) {
-						d16[0] = s[2];
-						d16[1] = s[1];
-						d16[2] = s[0];
-						d16 += 3;
-					}
-				}
-			}
-		});
-		pixels.swap(pixels8);
-	}
 	if (cache.transform == NULL)
 		cache.transform = ICCProfileTransform::CreateTransform(icc_profile.data(), icc_profile.size(), ICCProfileTransform::FORMAT_RGBA);
 	if (cache.wide_gamut) {
 		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL, cache.original_profile_name);
 	}
-	if (pPixels16 != NULL) {
-		if (cache.transform == NULL) {
-			*ppPixels16 = pPixels16; // the pixels stay in the wide gamut working space (the profile is kept with the image)
-		} else {
-			delete[] pPixels16; // converted to sRGB in 8 bit
+	// Decoded as 16 bit RGBA (see DecodeJpegXlOneShot()): rounded to 8 bit RGBA as decoded otherwise, and handed over as
+	// 16 bit B, G, R, A for the 16 bit copy of the pixels if they stay in their color space (no transform)
+	if (cache.decode16) {
+		uint8_t* pBGRA16 = (ppBGRA16 == NULL || cache.transform != NULL) ? NULL : new(std::nothrow) uint8_t[(size_t)width * height * 8];
+		std::vector<uint8_t> pixels8;
+		pixels8.resize(size);
+		const uint16_t* pRGBA16 = (const uint16_t*)pixels.data();
+		uint8_t* pRGBA8 = pixels8.data();
+		uint16_t* pDst16 = (uint16_t*)pBGRA16;
+		int nWidth = width;
+		CBasicProcessing::ProcessInParallel(width, height, [=](int nFirstLine, int nEndLine) {
+			for (size_t i = (size_t)nFirstLine * nWidth * 4, n = (size_t)nEndLine * nWidth * 4; i < n; i += 4) {
+				const uint16_t* s = pRGBA16 + i;
+				uint8_t* d8 = pRGBA8 + i;
+				// v * 255 / 65535 = v / 257, rounded
+				d8[0] = (uint8_t)((s[0] + 128) / 257);
+				d8[1] = (uint8_t)((s[1] + 128) / 257);
+				d8[2] = (uint8_t)((s[2] + 128) / 257);
+				d8[3] = (uint8_t)((s[3] + 128) / 257);
+				if (pDst16 != NULL) {
+					pDst16[i] = s[2];
+					pDst16[i + 1] = s[1];
+					pDst16[i + 2] = s[0];
+					pDst16[i + 3] = s[3];
+				}
+			}
+		});
+		pixels.swap(pixels8);
+		if (pBGRA16 != NULL) {
+			*ppBGRA16 = pBGRA16;
 		}
 	}
 	if (!ICCProfileTransform::DoTransform(cache.transform, pixels.data(), pPixelData, width, height)) {

@@ -15,7 +15,9 @@ public:
 		void*& exif_chunk, // Pointer to Exif data (must be freed by caller)
 		bool& outOfMemory, // set to true when no memory to read image
 		void* buffer, // memory address containing png compressed data.
-		size_t sizebytes); // size of png compressed data
+		size_t sizebytes, // size of png compressed data
+		void** ppBGRA16 = NULL); // receives the 16 bit B, G, R, A pixels if read with 16 bits (PreciseDisplayColors=true,
+		                         // see Helpers::BlendAlphaToBGR48()), else NULL
 
 	static void DeleteCache();
 
@@ -30,7 +32,7 @@ private:
 	struct png_cache;
 	static png_cache cache;
 	static bool BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory);
-	static void* ReadNextFrame(void** exif_chunk, unsigned int* exif_size);
+	static void* ReadNextFrame(void** exif_chunk, unsigned int* exif_size, void** ppBGRA16);
 	static void DeleteCacheInternal(bool free_buffer);
 #endif
 };

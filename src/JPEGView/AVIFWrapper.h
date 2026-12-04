@@ -17,7 +17,9 @@ public:
 		void*& exif_chunk, // Pointer to Exif data (must be freed by caller)
 		bool& outOfMemory, // set to true when no memory to read image
 		const void* buffer, // memory address containing jxl compressed data.
-		int sizebytes); // size of jxl compressed data
+		int sizebytes, // size of jxl compressed data
+		void** ppBGRA16 = NULL); // receives the 16 bit B, G, R, A pixels if decoded with 16 bits (PreciseDisplayColors=true,
+		                         // see Helpers::BlendAlphaToBGR48()), else NULL
 
 	static void DeleteCache();
 

@@ -10,6 +10,28 @@ Changes:
   PreciseDisplayColors, display profile type, source and name, and the display conversion (fast path with its
   largest difference to Little CMS, Little CMS in float and why, or Little CMS in 8 bit when painted).
   The dialog is larger for this.
+- PreciseDisplayColors=true: images with more than 8 bits per channel keep them, with 16 bits per channel in their own
+  color space: 16-bit PNGs and TIFFs, AVIF and HEIF images with 10 or 12 bits, JPEG XL images with more than 8 bits
+  and lossy JPEG XL images, now also with transparency and animated, and Lab PSDs with transparency. Before, only
+  images converted to the Rec.2020 working space had 16 bits, and only without transparency and animation. The high
+  quality resampling filter and the 100% view decode the 16 bit values to linear light with 16 bit tables built from
+  the tone curves of the image profile. Transparent images are blended with the background with 16 bits. 16-bit TIFFs
+  are read with WIC for this (GDI+ delivers 8 bits). Tested with 16-bit PNGs and TIFFs (Rec.2020 gamma 2.2 profile,
+  ramps and random colors), display treated as sRGB: the 100% view matches Little CMS in float (with transparency
+  at most 1 level off on 0.01% of the pixels), before 24% of the ramps and 56% of the colors were off; zoomed views
+  are smooth. GDI+ ignores the transparency of 16-bit TIFFs, which is still so with PreciseDisplayColors=false.
+- PreciseDisplayColors=true: images whose profile has lookup tables (or tone curves no table can be built from) are
+  converted to linear light when loaded, by Little CMS in float without its precalculated table (multithreaded), and
+  kept as 32-bit float in a linear Rec.2020 working space, colors outside of it included. The high quality resampling
+  filter resamples these linear values and converts them to the display like other images (fast path or Little CMS).
+  Before, the pixels of these images were resampled as if they were sRGB-encoded, which is not linear light for
+  them. Tested with 8 and 16-bit PNGs with a lookup table profile: the 100% view matches Little CMS in float (before,
+  the 16-bit image was off by up to 6 levels on 57% of the colors), zoomed views of the 16-bit image are smooth
+  (steps of 1 level, 2 in the saturated band, before up to 5), also with a monitor profile as display.
+- The About dialog shows "table from the tone curves of the image profile (16 bit)" or "converted to linear Rec.2020
+  by Little CMS in float when loaded (32-bit float)" for these images. The copies need 6 (16 bit) or 12 bytes (float)
+  more memory per pixel. Rotating by 90 degrees, mirroring and cropping keep them; the 8 bit pixels (other views,
+  saving, copying) are rounded from the 16 bit values. PreciseDisplayColors=false is unchanged.
 
 [26.12.0] 2026-12-01
 New features:

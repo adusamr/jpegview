@@ -141,6 +141,8 @@ lookup tables
 Image profile model	
 Image profile name	
 sRGB table (16 bit)	
+table from the tone curves of the image profile (16 bit)	
+converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)	
 sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)	
 table from the tone curves of the image profile	
 sRGB table (8 bit)	

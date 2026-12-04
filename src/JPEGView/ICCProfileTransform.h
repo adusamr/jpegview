@@ -75,8 +75,25 @@ public:
 	// (lines padded to 4 bytes) to outputBuffer and returns the 16 bit BGR pixels for CJPEGImage::SetPrecisePixels()
 	// (allocated with new uint8[], lines padded to 4 bytes). Multithreaded. Returns NULL without writing to outputBuffer
 	// if KeepPrecisePixels() is false or the conversion is not possible: then convert with DoTransform() as before.
+	// FORMAT_LabA: returns 16 bit B, G, R, A (8 bytes per pixel, lines not padded, for Helpers::BlendAlphaToBGR48()) and
+	// outputBuffer must be NULL (no 8 bit output: the caller converts with DoTransform() for the 8 bit pixels).
 	static void* DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
 		const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride = 0);
+
+	// Linear working space of the 32 bit float copy of the pixels (CJPEGImage::SetPrecisePixels()): Rec. 2020 primaries,
+	// D65, linear tone curve. Values outside of 0..1 are kept in the float copy, so no colors are clipped.
+	static ICCProfilePtr GetLinearWorkingProfile();
+
+	// True if the pixels of an image with this profile cannot be decoded to linear light with tone curves (profile with
+	// lookup tables, or tone curves that cannot be inverted), so that with KeepPrecisePixels() they are converted to the
+	// linear working space when loaded (see ConvertToLinear()).
+	static bool NeedsLinearConversion(const ICCProfilePtr& profile);
+
+	// Converts pixels from the profile to the linear working space (GetLinearWorkingProfile()) with lcms2 in floating point,
+	// every pixel evaluated (no precalculated table), multithreaded. pixels: nBytesPerPixel = 3 (BGR), 4 (BGRA) or
+	// 6 (16 bit BGR), lines padded to 4 bytes. Returns 32 bit float B, G, R per pixel (allocated with new uint8[]) for
+	// CJPEGImage::SetPrecisePixels(), NULL if not possible.
+	static void* ConvertToLinear(const ICCProfilePtr& profile, const void* pixels, int width, int height, int nBytesPerPixel);
 
 	// Creates an RGB ICC profile for the color primaries and transfer characteristics given as CICP code points
 	// (ITU-T H.273, e.g. nclx boxes of HEIF/AVIF images or cICP chunks of PNG images). Returns an empty vector if no
@@ -191,7 +208,7 @@ public:
 	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
 	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false),
-		m_bSRGBToSRGB(false), m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
+		m_bSRGBToSRGB(false), m_bLinearWorkingSpace(false), m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
 	~CDisplayRenderTransform();
 
 	// Number of intervals of the tone curve tables of the matrix/TRC fast path
@@ -225,6 +242,11 @@ public:
 	void SetSRGBToSRGB() { m_bSRGBToSRGB = true; }
 	bool IsSRGBToSRGB() const { return m_bSRGBToSRGB; }
 
+	// Set when the transform is created: it converts from the linear working space of the 32 bit float copies of the
+	// pixels (ICCProfileTransform::GetLinearWorkingProfile(), see CJPEGImage::SetPrecisePixels())
+	void SetLinearWorkingSpace() { m_bLinearWorkingSpace = true; }
+	bool IsLinearWorkingSpace() const { return m_bLinearWorkingSpace; }
+
 	// True if the image profile has lookup tables: the resampled values are encoded with the sRGB tone curve again before
 	// the transform (see the constructor)
 	bool IsEncodeSRGB() const { return m_bEncodeSRGB; }
@@ -238,7 +260,8 @@ public:
 	bool HasMatrixShaper() const { return m_bMatrixShaper; }
 
 	// Converts nPixels pixels. pSource holds 3 floats per pixel in the order B, G, R: linear light in [0, 1] (clamped by
-	// the caller), in the color space of the image with the sRGB tone curve removed. pTarget receives nPixels 32 bpp BGRA
+	// the caller, except for the linear working space: values outside of 0..1 there), in the color space of the image with
+	// its tone curve removed. pTarget receives nPixels 32 bpp BGRA
 	// display pixels with opaque alpha. The values in pSource are destroyed (used as scratch memory).
 	void Convert(float* pSource, unsigned char* pTarget, int nPixels) const;
 
@@ -253,6 +276,7 @@ private:
 	bool m_bEncodeSRGB; // profile with lookup tables: the linear values are encoded with the sRGB tone curve before the transform
 	bool m_bMatrixShaper; // fast path set (SetMatrixShaper())
 	bool m_bSRGBToSRGB; // see IsSRGBToSRGB()
+	bool m_bLinearWorkingSpace; // see IsLinearWorkingSpace()
 	EMatrixShaperStatus m_eMatrixShaperStatus;
 	float m_fMatrixShaperMaxDifference;
 	float m_matrix[9];

@@ -108,6 +108,7 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 
 	m_pRawMetadata = pRawMetadata;
 	m_pOrigPixels16 = NULL;
+	m_ePreciseFormat = PRECISE_BGR16;
 
 	m_nPixelHash = nJPEGHash;
 	m_eImageFormat = eImageFormat;
@@ -608,11 +609,11 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 
 	if (fullTargetSize.cx > 65535 || fullTargetSize.cy > 65535) return NULL;
 
-	// The conversions to the display (PreciseDisplayColors=true) use the 16 bit copy of the pixels if there is one. It is
-	// encoded with the sRGB tone curve, so only if the image has no other tone curve (see SetPrecisePixels()).
-	bool bPrecisePixels = pDisplayTransform != NULL && m_pOrigPixels16 != NULL && m_pToneCurveLUT == NULL;
+	// The conversions to the display (PreciseDisplayColors=true) use the high precision copy of the pixels if there is one
+	// (see SetPrecisePixels()). GetDisplayRenderTransform() gave the transform for it.
+	bool bPrecisePixels = UsesPrecisePixels(pDisplayTransform);
 	const void* pDisplaySourcePixels = bPrecisePixels ? m_pOrigPixels16 : m_pOrigPixels;
-	int nDisplaySourceChannels = bPrecisePixels ? CHANNELS_BGR16 : m_nOriginalChannels;
+	int nDisplaySourceChannels = bPrecisePixels ? PreciseBytesPerPixel() : m_nOriginalChannels;
 
 	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) &&
 		!(eResizeType == NoResize) && (filter>0)) {
@@ -764,7 +765,7 @@ bool CJPEGImage::Rotate(int nRotation) {
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
 	if (m_pOrigPixels16 != NULL) {
-		void* pNewPixels16 = CBasicProcessing::Rotate48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, nRotation);
+		void* pNewPixels16 = CBasicProcessing::Rotate48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, nRotation, PreciseBytesPerPixel());
 		FreePrecisePixels(); // also if the rotation failed: the 8 bit pixels are used then
 		m_pOrigPixels16 = pNewPixels16;
 	}
@@ -792,7 +793,7 @@ bool CJPEGImage::Mirror(bool bHorizontally) {
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
 	if (m_pOrigPixels16 != NULL) {
-		void* pNewPixels16 = CBasicProcessing::Mirror48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, bHorizontally);
+		void* pNewPixels16 = CBasicProcessing::Mirror48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, bHorizontally, PreciseBytesPerPixel());
 		FreePrecisePixels();
 		m_pOrigPixels16 = pNewPixels16;
 	}
@@ -817,7 +818,7 @@ bool CJPEGImage::Crop(CRect cropRect) {
 	delete[] m_pOrigPixels;
 	m_pOrigPixels = pNewOriginalPixels;
 	if (m_pOrigPixels16 != NULL) {
-		void* pNewPixels16 = CBasicProcessing::Crop48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, cropRect);
+		void* pNewPixels16 = CBasicProcessing::Crop48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, cropRect, PreciseBytesPerPixel());
 		FreePrecisePixels();
 		m_pOrigPixels16 = pNewPixels16;
 	}
@@ -917,7 +918,15 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	if (!(bHQSIMDResampling || bOneToOne) || !GetProcessingFlag(eProcFlags, PFLAG_DisplayRendering) || !sp.PreciseDisplayColors() || m_bIsThumbnailImage) {
 		return DisplayRenderTransformPtr();
 	}
-	DisplayRenderTransformPtr pTransform = CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
+	DisplayRenderTransformPtr pTransform;
+	if (m_pOrigPixels16 != NULL && m_ePreciseFormat == PRECISE_LINEAR_FLOAT) {
+		// The float copy is linear light in the linear working space. If this transform cannot be created, the 8 bit
+		// pixels are converted from the image profile as before (see UsesPrecisePixels()).
+		pTransform = CDisplayColorProfile::GetRenderTransform(ICCProfileTransform::GetLinearWorkingProfile());
+	}
+	if (pTransform == NULL) {
+		pTransform = CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
+	}
 	if (bOneToOne && pTransform != NULL && pTransform->IsSRGBToSRGB()) {
 		return DisplayRenderTransformPtr(); // sRGB image at 1:1 on a display treated as sRGB: shown as stored, same result, faster
 	}
@@ -1414,13 +1423,42 @@ void* CJPEGImage::ApplyCorrectionLUTandLDC(const CImageProcessingParams & imageP
 	return pCachedTargetDIB;
 }
 
-void CJPEGImage::SetPrecisePixels(void* pPixels16) {
+void CJPEGImage::SetPrecisePixels(void* pPixels, EPreciseFormat eFormat) {
 	FreePrecisePixels();
-	if (pPixels16 != NULL && (m_bIsThumbnailImage || m_pOrigPixels == NULL)) {
-		delete[] static_cast<uint8*>(pPixels16); // thumbnails are converted to the display when painted (8 bit)
+	m_ePreciseFormat = PRECISE_BGR16;
+	if (pPixels != NULL && (m_bIsThumbnailImage || m_pOrigPixels == NULL)) {
+		delete[] static_cast<uint8*>(pPixels); // thumbnails are converted to the display when painted (8 bit)
 		return;
 	}
-	m_pOrigPixels16 = pPixels16;
+	m_pOrigPixels16 = pPixels;
+	m_ePreciseFormat = eFormat;
+}
+
+void CJPEGImage::CreateLinearPixelsIfNeeded() {
+	if (m_bIsThumbnailImage || m_pOrigPixels == NULL || (m_pOrigPixels16 != NULL && m_ePreciseFormat == PRECISE_LINEAR_FLOAT) ||
+		!ICCProfileTransform::NeedsLinearConversion(m_pICCProfile)) {
+		return;
+	}
+	void* pLinear = (m_pOrigPixels16 != NULL)
+		? ICCProfileTransform::ConvertToLinear(m_pICCProfile, m_pOrigPixels16, m_nOrigWidth, m_nOrigHeight, CHANNELS_BGR16)
+		: ICCProfileTransform::ConvertToLinear(m_pICCProfile, m_pOrigPixels, m_nOrigWidth, m_nOrigHeight, m_nOriginalChannels);
+	if (pLinear != NULL) {
+		SetPrecisePixels(pLinear, PRECISE_LINEAR_FLOAT);
+	}
+	// else: the 16 bit copy, if any, is kept but not used (the 8 bit pixels are converted with the image profile)
+}
+
+bool CJPEGImage::UsesPrecisePixels(const CDisplayRenderTransform* pTransform) const {
+	if (pTransform == NULL || m_pOrigPixels16 == NULL) {
+		return false;
+	}
+	if (m_ePreciseFormat == PRECISE_LINEAR_FLOAT) {
+		return pTransform->IsLinearWorkingSpace();
+	}
+	// 16 bit copy: decoded to linear light with the 16 bit tables of the tone curves of the image profile, so not if the
+	// transform expects sRGB encoded values (profile with lookup tables) or the tables are missing
+	return !pTransform->IsEncodeSRGB() && !pTransform->IsLinearWorkingSpace() &&
+		(m_pToneCurveLUT == NULL || !m_pToneCurveLUT->ToLinear16[0].empty());
 }
 
 bool CJPEGImage::ConvertSrcTo4Channels() {

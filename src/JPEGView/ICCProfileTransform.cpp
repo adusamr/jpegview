@@ -388,6 +388,22 @@ namespace {
 		return s_profile;
 	}
 
+	// Linear working space for the 32 bit float copy of images whose profile has no tone curves to decode the pixels with
+	// (see ICCProfileTransform::GetLinearWorkingProfile()): Rec. 2020 primaries, D65, linear tone curve
+	ICCProfilePtr GetLinearProfile() {
+		static const ICCProfilePtr s_profile = []() -> ICCProfilePtr {
+			try {
+				const cmsCIExyYTRIPLE rec2020 = { { 0.708, 0.292, 1.0 }, { 0.170, 0.797, 1.0 }, { 0.131, 0.046, 1.0 } };
+				std::vector<unsigned char> data = CreateRGBProfileData(cD65, rec2020, CreateGammaToneCurve(1.0), L"JPEGView linear working space (Rec. 2020 primaries, linear)");
+				if (!data.empty()) {
+					return std::make_shared<const std::vector<unsigned char>>(std::move(data));
+				}
+			} catch (...) {} // lcms2.dll not found
+			return ICCProfilePtr();
+		}();
+		return s_profile;
+	}
+
 	// True if the tone curve gives the same linear values as the sRGB tone curve for all 8 bit input values, within
 	// one step of the 12 bit scale of the linear values the resampling code works with (see CToneCurveLUT)
 	bool IsSRGBToneCurve(const cmsToneCurve* curve) {
@@ -504,6 +520,13 @@ namespace {
 			// linear (12 bit steps) -> 8 bit: rounded to the nearest 8 bit value of the inverse curve
 			for (int i = 0; i < 4096; i++) {
 				lut->FromLinear[c][i] = (unsigned int)(Clamp01(cmsEvalToneCurveFloat(reversed, i / 4095.0f)) * 255.0f + 0.5f);
+			}
+			// 16 bit -> linear, for the 16 bit copy of the pixels (only needed if such copies are kept)
+			if (ICCProfileTransform::KeepPrecisePixels()) {
+				lut->ToLinear16[c].resize(65536);
+				for (int i = 0; i < 65536; i++) {
+					lut->ToLinear16[c][i] = Clamp01(cmsEvalToneCurveFloat(curve, i / 65535.0f)) * 4095.0f;
+				}
 			}
 			cmsFreeToneCurve(reversed);
 		}
@@ -841,13 +864,10 @@ bool ICCProfileTransform::IsCMYKProfile(const void* profile, unsigned int size) 
 
 namespace {
 	// Transform from CMYK (embedded profile) or Lab to BGR(A) in the RGB profile outProfile, sRGB if empty
-	// (see ICCProfileTransform::CreateWideGamutTransform()). b16BitOutput: 16 bit BGR output (not for FORMAT_LabA),
+	// (see ICCProfileTransform::CreateWideGamutTransform()). b16BitOutput: 16 bit BGR output (16 bit BGRA for FORMAT_LabA),
 	// see ICCProfileTransform::DoWideGamutTransform16()
 	cmsHTRANSFORM CreateToRGBTransform(const void* profile, unsigned int size, ICCProfileTransform::PixelFormat format, const ICCProfilePtr& outProfile,
 		bool b16BitOutput = false) {
-		if (b16BitOutput && format == ICCProfileTransform::FORMAT_LabA) {
-			return NULL;
-		}
 		cmsHTRANSFORM transform = NULL;
 		try {
 			cmsUInt32Number inFormat, outFormat;
@@ -884,7 +904,8 @@ namespace {
 				// with the profiles instead of interpolated in a precalculated table, whose error would show with the
 				// precision of the output (CMYK test image: 2% instead of 22% of the colors 1 or more levels off in sRGB,
 				// 43% with cmsFLAGS_HIGHRESPRECALC). About 8 times slower per pixel, but done in parallel.
-				outFormat = TYPE_BGR_16;
+				// Lab with alpha: the alpha channel is copied (cmsFLAGS_COPY_ALPHA, 8 to 16 bit)
+				outFormat = (format == ICCProfileTransform::FORMAT_LabA) ? TYPE_BGRA_16 : TYPE_BGR_16;
 				flags |= cmsFLAGS_NOCACHE | cmsFLAGS_NOOPTIMIZE;
 			}
 			cmsHPROFILE hOut = (outProfile == NULL) ? cmsCreate_sRGBProfile() :
@@ -926,8 +947,9 @@ bool ICCProfileTransform::KeepPrecisePixels() {
 
 void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
 	const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride) {
-	if (!KeepPrecisePixels() || inputBuffer == NULL || outputBuffer == NULL || width == 0 || height == 0 ||
-		(format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED && format != FORMAT_Lab)) {
+	if (!KeepPrecisePixels() || inputBuffer == NULL || width == 0 || height == 0 ||
+		(format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED && format != FORMAT_Lab && format != FORMAT_LabA) ||
+		((outputBuffer == NULL) != (format == FORMAT_LabA))) {
 		return NULL;
 	}
 	ICCProfilePtr wideGamutProfile = GetWideGamutProfile();
@@ -938,7 +960,8 @@ void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned 
 	if (transform == NULL) {
 		return NULL;
 	}
-	const size_t nStride16 = (size_t)Helpers::DoPadding(width * 6, 4);
+	// 16 bit B, G, R (lines padded to 4 bytes), or B, G, R, A for Lab with alpha
+	const size_t nStride16 = (format == FORMAT_LabA) ? (size_t)width * 8 : (size_t)Helpers::DoPadding(width * 6, 4);
 	uint8* pPixels16 = new(std::nothrow) uint8[nStride16 * height];
 	if (pPixels16 != NULL) {
 		memset(pPixels16, 0, nStride16 * height); // padding
@@ -951,10 +974,88 @@ void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned 
 			cmsDoTransformLineStride(transform, pInput + (size_t)nFirstLine * stride, pPixels16 + (size_t)nFirstLine * nStride16,
 				width, nEndLine - nFirstLine, stride, (cmsUInt32Number)nStride16, 0, 0);
 		});
-		CBasicProcessing::Convert48bppTo8Bit(width, height, pPixels16, outputBuffer, 3);
+		if (outputBuffer != NULL) {
+			CBasicProcessing::Convert48bppTo8Bit(width, height, pPixels16, outputBuffer, 3);
+		}
 	}
 	cmsDeleteTransform(transform);
 	return pPixels16;
+}
+
+ICCProfilePtr ICCProfileTransform::GetLinearWorkingProfile() {
+	return GetLinearProfile();
+}
+
+bool ICCProfileTransform::NeedsLinearConversion(const ICCProfilePtr& profile) {
+	if (!KeepPrecisePixels() || profile == NULL || profile->empty()) {
+		return false;
+	}
+	switch (GetProfileModel(profile)) {
+		case PROFILE_MODEL_LUT:
+			return true;
+		case PROFILE_MODEL_MATRIX_OTHER_CURVE:
+			return GetToneCurveLUT(profile) == NULL; // the tone curves cannot be inverted
+		default:
+			return false;
+	}
+}
+
+void* ICCProfileTransform::ConvertToLinear(const ICCProfilePtr& profile, const void* pixels, int width, int height, int nBytesPerPixel) {
+	ICCProfilePtr linearProfile = GetLinearProfile();
+	if (profile == NULL || profile->empty() || linearProfile == NULL || pixels == NULL || width <= 0 || height <= 0 ||
+		(nBytesPerPixel != 3 && nBytesPerPixel != 4 && nBytesPerPixel != 6)) {
+		return NULL;
+	}
+	uint8* pLinear = NULL;
+	try {
+		cmsHPROFILE hIn = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
+		cmsHPROFILE hOut = cmsOpenProfileFromMem(linearProfile->data(), (cmsUInt32Number)linearProfile->size());
+		cmsHTRANSFORM transform = NULL;
+		if (hIn != NULL && hOut != NULL) {
+			// Float input and output: lcms2 evaluates the profiles in floating point for every pixel (with integer input or
+			// output it would use its 16 bit pipeline and clip). cmsFLAGS_NOOPTIMIZE: the pipeline is evaluated as it is.
+			// The linear values are not clipped. Same intent and black point compensation as the conversion to the display.
+			// cmsFLAGS_NOCACHE: used on several threads in parallel.
+			transform = cmsCreateTransform(hIn, TYPE_BGR_FLT, hOut, TYPE_BGR_FLT, INTENT_RELATIVE_COLORIMETRIC,
+				cmsFLAGS_BLACKPOINTCOMPENSATION | cmsFLAGS_NOCACHE | cmsFLAGS_NOOPTIMIZE);
+		}
+		if (hIn != NULL) cmsCloseProfile(hIn);
+		if (hOut != NULL) cmsCloseProfile(hOut);
+		if (transform != NULL) {
+			const size_t nInStride = (size_t)Helpers::DoPadding(width * nBytesPerPixel, 4);
+			const size_t nOutStride = (size_t)width * 12;
+			pLinear = new(std::nothrow) uint8[nOutStride * height];
+			if (pLinear != NULL) {
+				const uint8* pIn = (const uint8*)pixels;
+				uint8* pOut = pLinear;
+				CBasicProcessing::ProcessInParallel(width, height, [=](int nFirstLine, int nEndLine) {
+					for (int y = nFirstLine; y < nEndLine; y++) {
+						// the stored values to float 0..1 (B, G, R), in the output line, converted in place
+						float* pLine = (float*)(pOut + (size_t)y * nOutStride);
+						const uint8* pSrc = pIn + (size_t)y * nInStride;
+						if (nBytesPerPixel == 6) {
+							const uint16* pSrc16 = (const uint16*)pSrc;
+							for (int x = 0; x < width * 3; x++) {
+								pLine[x] = pSrc16[x] * (1.0f / 65535.0f);
+							}
+						} else {
+							for (int x = 0; x < width; x++, pSrc += nBytesPerPixel) {
+								pLine[3 * x] = pSrc[0] * (1.0f / 255.0f);
+								pLine[3 * x + 1] = pSrc[1] * (1.0f / 255.0f);
+								pLine[3 * x + 2] = pSrc[2] * (1.0f / 255.0f);
+							}
+						}
+						cmsDoTransform(transform, pLine, pLine, (cmsUInt32Number)width);
+					}
+				});
+			}
+			cmsDeleteTransform(transform);
+		}
+	} catch (...) {
+		delete[] pLinear;
+		pLinear = NULL;
+	}
+	return pLinear;
 }
 
 bool ICCProfileTransform::CaptureWideGamutProfile() {
@@ -1506,6 +1607,7 @@ namespace {
 		cmsHPROFILE hOut = NULL;
 		cmsHTRANSFORM transform = NULL;
 		bool bEncodeSRGB = false;
+		const bool bLinearWorkingSpace = profile != NULL && !profile->empty() && IsSameProfile(profile, GetLinearProfile());
 		DisplayRenderTransformPtr result;
 		try {
 			if (profile == NULL || profile->empty()) {
@@ -1517,8 +1619,12 @@ namespace {
 				// The resampler decodes the pixels of matrix/TRC profiles with their own tone curves (sRGB tables for profiles
 				// with the sRGB tone curve, else ICCProfileTransform::GetToneCurveLUT()), so its output is linear light: it is
 				// converted with the same profile with a linear tone curve.
+				// The linear working space of the float copies of the pixels is linear already.
 				int nToneCurveType = GetMatrixShaperToneCurveType(hSource);
-				if (nToneCurveType == 1 || (nToneCurveType == 2 && ICCProfileTransform::GetToneCurveLUT(profile) != NULL)) {
+				if (bLinearWorkingSpace) {
+					hIn = hSource;
+					hSource = NULL;
+				} else if (nToneCurveType == 1 || (nToneCurveType == 2 && ICCProfileTransform::GetToneCurveLUT(profile) != NULL)) {
 					hIn = CreateToneCurveVariant(hSource, CreateGammaToneCurve(1.0), _T(" (linear)"));
 				}
 				if (hIn == NULL) {
@@ -1547,6 +1653,9 @@ namespace {
 				bool bSRGBDisplay = displayProfile == NULL || displayProfile->empty();
 				if (bSRGBImage && bSRGBDisplay) {
 					pTransform->SetSRGBToSRGB(); // linear sRGB to sRGB: only the sRGB tone curve (identity matrix)
+				}
+				if (bLinearWorkingSpace) {
+					pTransform->SetLinearWorkingSpace();
 				}
 				if (!bEncodeSRGB) {
 					// matrix/TRC to matrix/TRC (the usual case): fast path, lcms2 evaluates float transforms exactly
@@ -1659,6 +1768,9 @@ void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, u
 void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 bool ICCProfileTransform::CaptureWideGamutProfile() { return false; }
 bool ICCProfileTransform::KeepPrecisePixels() { return false; }
+ICCProfilePtr ICCProfileTransform::GetLinearWorkingProfile() { return ICCProfilePtr(); }
+bool ICCProfileTransform::NeedsLinearConversion(const ICCProfilePtr& /* profile */) { return false; }
+void* ICCProfileTransform::ConvertToLinear(const ICCProfilePtr& /* profile */, const void* /* pixels */, int /* width */, int /* height */, int /* nBytesPerPixel */) { return NULL; }
 void* ICCProfileTransform::DoWideGamutTransform16(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */,
 	const void* /* inputBuffer */, void* /* outputBuffer */, unsigned int /* width */, unsigned int /* height */, unsigned int /* stride */) { return NULL; }
 std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */, bool* pbSRGB) {

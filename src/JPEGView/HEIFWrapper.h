@@ -14,5 +14,7 @@ public:
 						 bool &outOfMemory, // set to true when no memory to read image
 						 int frame_index, // index of requested frame
 						 const void *buffer, // memory address containing heic compressed data.
-						 int sizebytes); // size of heic compressed data.
+						 int sizebytes, // size of heic compressed data.
+						 void** ppBGRA16 = NULL); // receives the 16 bit B, G, R, A pixels if decoded with more than 8 bits
+						                          // (PreciseDisplayColors=true, see Helpers::BlendAlphaToBGR48()), else NULL
 };

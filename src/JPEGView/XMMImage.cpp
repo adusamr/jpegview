@@ -174,8 +174,8 @@ void CXMMImage::ConvertLine_AVX(int nLine, const uint8* pSrc, int nChannels, int
 	float* pDst1 = pDst0 + m_nPaddedWidth;
 	float* pDst2 = pDst1 + m_nPaddedWidth;
 	int i = 0;
-	if (nChannels == CHANNELS_BGR16) {
-		// 16 bit pixels: converted by ConvertPixels() below
+	if (nChannels == CHANNELS_BGR16 || nChannels == CHANNELS_BGRF32) {
+		// high precision pixels: converted by ConvertPixels() below
 	} else if (nChannels == 4) {
 		const __m256i ymmMask = _mm256_set1_epi32(0xFF);
 		for (; i + 8 <= m_nWidth; i += 8) {
@@ -217,17 +217,31 @@ void CXMMImage::ConvertPixels(float* pDst, const uint8* pSrc, int nChannels, int
 	const float* pLUT1 = pTables->ToLinear[1];
 	const float* pLUT2 = pTables->ToLinear[2];
 	if (nChannels == CHANNELS_BGR16) {
-		// 16 bit B, G, R with the sRGB tone curve (pTables is not used, see CJPEGImage::SetPrecisePixels())
-		const float* pLUT16 = CToneCurveLUT::GetSRGB16ToLinear();
+		// 16 bit B, G, R with the tone curves of the image profile (see CJPEGImage::SetPrecisePixels())
+		const float* pLUT16_0 = pTables->GetToLinear16(0);
+		const float* pLUT16_1 = pTables->GetToLinear16(1);
+		const float* pLUT16_2 = pTables->GetToLinear16(2);
 		const uint16* pSrc16 = (const uint16*)pSrc;
 		for (int i = nFirst; i < nEnd; i++) {
 			int s = i*3;
 			int d = i;
-			pDst[d] = pLUT16[pSrc16[s]];
+			pDst[d] = pLUT16_0[pSrc16[s]];
 			d += m_nPaddedWidth;
-			pDst[d] = pLUT16[pSrc16[s+1]];
+			pDst[d] = pLUT16_1[pSrc16[s+1]];
 			d += m_nPaddedWidth;
-			pDst[d] = pLUT16[pSrc16[s+2]];
+			pDst[d] = pLUT16_2[pSrc16[s+2]];
+		}
+	} else if (nChannels == CHANNELS_BGRF32) {
+		// 32 bit float B, G, R, linear light: only scaled to the 12 bit scale of the filter, not clamped
+		const float* pSrcF = (const float*)pSrc;
+		for (int i = nFirst; i < nEnd; i++) {
+			int s = i*3;
+			int d = i;
+			pDst[d] = pSrcF[s] * 4095.0f;
+			d += m_nPaddedWidth;
+			pDst[d] = pSrcF[s+1] * 4095.0f;
+			d += m_nPaddedWidth;
+			pDst[d] = pSrcF[s+2] * 4095.0f;
 		}
 	} else if (nChannels == 4) {
 		for (int i = nFirst; i < nEnd; i++) {

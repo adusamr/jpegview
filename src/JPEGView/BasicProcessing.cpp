@@ -264,11 +264,12 @@ public:
 class CRequestCopyToDisplay : public CProcessingRequest {
 public:
 	CRequestCopyToDisplay(const void* pSourcePixels, CSize sourceSize, CPoint offset, CSize clippedSize, void* pTargetPixels,
-		int nChannels, const CDisplayRenderTransform* pDisplayTransform, const float (*pToLinear)[256])
+		int nChannels, const CDisplayRenderTransform* pDisplayTransform, const float (*pToLinear)[256], const CToneCurveLUT* pTables)
 		: CProcessingRequest(pSourcePixels, sourceSize, pTargetPixels, sourceSize, offset, clippedSize) {
 		Channels = nChannels;
 		DisplayTransform = pDisplayTransform;
 		ToLinear = pToLinear;
+		Tables = pTables;
 	}
 
 	// The whole slice line by line, with one line buffer (there is nothing to gain from strips)
@@ -281,7 +282,10 @@ public:
 		const float* pB = ToLinear[0];
 		const float* pG = ToLinear[1];
 		const float* pR = ToLinear[2];
-		const float* pLUT16 = CToneCurveLUT::GetSRGB16ToLinear(); // 0..4095
+		// 16 bit tables of the image profile (0..4095)
+		const float* pLUT16_0 = Tables->GetToLinear16(0);
+		const float* pLUT16_1 = Tables->GetToLinear16(1);
+		const float* pLUT16_2 = Tables->GetToLinear16(2);
 		const float fScale16 = 1.0f / 4095.0f;
 		for (int y = offsetY; y < offsetY + sizeY; y++) {
 			const uint8* pSrc = (const uint8*)SourcePixels + nSourceLineLen * (size_t)(FullTargetOffset.y + y) + (size_t)FullTargetOffset.x * Channels;
@@ -289,12 +293,15 @@ public:
 			if (Channels == CHANNELS_BGR16) {
 				const uint16* pSrc16 = (const uint16*)pSrc;
 				for (int x = 0; x < nWidth; x++) {
-					pDst[0] = pLUT16[pSrc16[0]] * fScale16;
-					pDst[1] = pLUT16[pSrc16[1]] * fScale16;
-					pDst[2] = pLUT16[pSrc16[2]] * fScale16;
+					pDst[0] = pLUT16_0[pSrc16[0]] * fScale16;
+					pDst[1] = pLUT16_1[pSrc16[1]] * fScale16;
+					pDst[2] = pLUT16_2[pSrc16[2]] * fScale16;
 					pSrc16 += 3;
 					pDst += 3;
 				}
+			} else if (Channels == CHANNELS_BGRF32) {
+				// linear light already, not clamped
+				memcpy(pDst, pSrc, (size_t)nWidth * 3 * sizeof(float));
 			} else {
 				for (int x = 0; x < nWidth; x++) {
 					pDst[0] = pB[pSrc[0]];
@@ -317,6 +324,7 @@ public:
 	int Channels;
 	const CDisplayRenderTransform* DisplayTransform;
 	const float (*ToLinear)[256]; // B, G, R: 8 bit value -> linear light in [0, 1]
+	const CToneCurveLUT* Tables; // tables of the image profile (16 bit pixels)
 };
 
 /////////////////////////////////////////////////////////////////////////////////////////////
@@ -910,14 +918,19 @@ static size_t Stride48bpp(int nWidth) {
 	return (size_t)Helpers::DoPadding(nWidth * 6, 4);
 }
 
-void* CBasicProcessing::Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW) {
+// Rows of precise pixels (see Rotate48bpp()): nBytesPerPixel bytes per pixel, padded to 4 bytes
+static size_t StridePrecise(int nWidth, int nBytesPerPixel) {
+	return (size_t)Helpers::DoPadding(nWidth * nBytesPerPixel, 4);
+}
+
+void* CBasicProcessing::Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW, int nBytesPerPixel) {
 	if (pPixels == NULL || (nRotationAngleCW != 90 && nRotationAngleCW != 180 && nRotationAngleCW != 270)) {
 		return NULL;
 	}
 	int nTargetWidth = (nRotationAngleCW == 180) ? nWidth : nHeight;
 	int nTargetHeight = (nRotationAngleCW == 180) ? nHeight : nWidth;
-	const size_t nSrcStride = Stride48bpp(nWidth);
-	const size_t nTgtStride = Stride48bpp(nTargetWidth);
+	const size_t nSrcStride = StridePrecise(nWidth, nBytesPerPixel);
+	const size_t nTgtStride = StridePrecise(nTargetWidth, nBytesPerPixel);
 	uint8* pTarget = new(std::nothrow) uint8[nTgtStride * nTargetHeight];
 	if (pTarget == NULL) return NULL;
 	memset(pTarget, 0, nTgtStride * nTargetHeight); // padding
@@ -925,7 +938,7 @@ void* CBasicProcessing::Rotate48bpp(int nWidth, int nHeight, const void* pPixels
 	// in target lines: source pixel of target pixel (x, y)
 	ProcessLinesParallel(nTargetWidth, nTargetHeight, [=](int nFirstLine, int nEndLine) {
 		for (int y = nFirstLine; y < nEndLine; y++) {
-			uint16* pTgt = (uint16*)(pTarget + (size_t)y * nTgtStride);
+			uint8* pTgt = pTarget + (size_t)y * nTgtStride;
 			for (int x = 0; x < nTargetWidth; x++) {
 				int nSrcX, nSrcY;
 				if (nRotationAngleCW == 90) {
@@ -935,22 +948,19 @@ void* CBasicProcessing::Rotate48bpp(int nWidth, int nHeight, const void* pPixels
 				} else {
 					nSrcX = nWidth - 1 - y; nSrcY = x;
 				}
-				const uint16* pSrc = (const uint16*)(pSource + (size_t)nSrcY * nSrcStride) + (size_t)nSrcX * 3;
-				pTgt[0] = pSrc[0];
-				pTgt[1] = pSrc[1];
-				pTgt[2] = pSrc[2];
-				pTgt += 3;
+				memcpy(pTgt, pSource + (size_t)nSrcY * nSrcStride + (size_t)nSrcX * nBytesPerPixel, nBytesPerPixel);
+				pTgt += nBytesPerPixel;
 			}
 		}
 	});
 	return pTarget;
 }
 
-void* CBasicProcessing::Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally) {
+void* CBasicProcessing::Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally, int nBytesPerPixel) {
 	if (pPixels == NULL) {
 		return NULL;
 	}
-	const size_t nStride = Stride48bpp(nWidth);
+	const size_t nStride = StridePrecise(nWidth, nBytesPerPixel);
 	uint8* pTarget = new(std::nothrow) uint8[nStride * nHeight];
 	if (pTarget == NULL) return NULL;
 	ProcessLinesParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
@@ -959,14 +969,12 @@ void* CBasicProcessing::Mirror48bpp(int nWidth, int nHeight, const void* pPixels
 			uint8* pTgtLine = pTarget + (size_t)j * nStride;
 			if (bHorizontally) {
 				memset(pTgtLine, 0, nStride); // padding
-				const uint16* pSrc = (const uint16*)pSrcLine + (size_t)(nWidth - 1) * 3;
-				uint16* pTgt = (uint16*)pTgtLine;
+				const uint8* pSrc = pSrcLine + (size_t)(nWidth - 1) * nBytesPerPixel;
+				uint8* pTgt = pTgtLine;
 				for (int i = 0; i < nWidth; i++) {
-					pTgt[0] = pSrc[0];
-					pTgt[1] = pSrc[1];
-					pTgt[2] = pSrc[2];
-					pTgt += 3;
-					pSrc -= 3;
+					memcpy(pTgt, pSrc, nBytesPerPixel);
+					pTgt += nBytesPerPixel;
+					pSrc -= nBytesPerPixel;
 				}
 			} else {
 				memcpy(pTgtLine, pSrcLine, nStride);
@@ -976,19 +984,20 @@ void* CBasicProcessing::Mirror48bpp(int nWidth, int nHeight, const void* pPixels
 	return pTarget;
 }
 
-void* CBasicProcessing::Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect) {
+void* CBasicProcessing::Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect, int nBytesPerPixel) {
 	if (pPixels == NULL || cropRect.Width() <= 0 || cropRect.Height() <= 0 || cropRect.left < 0 || cropRect.top < 0 ||
 		cropRect.right > nWidth || cropRect.bottom > nHeight) {
 		return NULL;
 	}
-	const size_t nSrcStride = Stride48bpp(nWidth);
-	const size_t nTgtStride = Stride48bpp(cropRect.Width());
+	const size_t nSrcStride = StridePrecise(nWidth, nBytesPerPixel);
+	const size_t nTgtStride = StridePrecise(cropRect.Width(), nBytesPerPixel);
 	uint8* pTarget = new(std::nothrow) uint8[nTgtStride * cropRect.Height()];
 	if (pTarget == NULL) return NULL;
 	for (int j = 0; j < cropRect.Height(); j++) {
 		uint8* pTgtLine = pTarget + (size_t)j * nTgtStride;
 		memset(pTgtLine, 0, nTgtStride); // padding
-		memcpy(pTgtLine, (const uint8*)pPixels + (size_t)(cropRect.top + j) * nSrcStride + (size_t)cropRect.left * 6, (size_t)cropRect.Width() * 6);
+		memcpy(pTgtLine, (const uint8*)pPixels + (size_t)(cropRect.top + j) * nSrcStride + (size_t)cropRect.left * nBytesPerPixel,
+			(size_t)cropRect.Width() * nBytesPerPixel);
 	}
 	return pTarget;
 }
@@ -1017,6 +1026,19 @@ void CBasicProcessing::Convert48bppTo8Bit(int nWidth, int nHeight, const void* p
 			for (size_t p = (size_t)nWidth * nChannels; p < nTgtStride; p++) {
 				((uint8*)pTarget)[(size_t)j * nTgtStride + p] = 0; // padding
 			}
+		}
+	});
+}
+
+void CBasicProcessing::ConvertBGRA16To8Bit(int nWidth, int nHeight, const void* pBGRA16, void* pTarget) {
+	if (pBGRA16 == NULL || pTarget == NULL) {
+		return;
+	}
+	ProcessLinesParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+		const uint16* pSrc = (const uint16*)pBGRA16 + (size_t)nFirstLine * nWidth * 4;
+		uint8* pTgt = (uint8*)pTarget + (size_t)nFirstLine * nWidth * 4;
+		for (size_t i = 0, n = (size_t)(nEndLine - nFirstLine) * nWidth * 4; i < n; i++) {
+			pTgt[i] = (uint8)((pSrc[i] + 128) / 257); // v * 255 / 65535 = v / 257, rounded
 		}
 	});
 }
@@ -1267,7 +1289,7 @@ void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTarg
 		fullTargetOffset.x < 0 || fullTargetOffset.y < 0 ||
 		clippedTargetSize.cx + fullTargetOffset.x > sourceSize.cx ||
 		clippedTargetSize.cy + fullTargetOffset.y > sourceSize.cy ||
-		pPixels == NULL || pDisplayTransform == NULL || (nChannels != 3 && nChannels != 4 && nChannels != CHANNELS_BGR16)) {
+		pPixels == NULL || pDisplayTransform == NULL || (nChannels != 3 && nChannels != 4 && nChannels != CHANNELS_BGR16 && nChannels != CHANNELS_BGRF32)) {
 		return NULL;
 	}
 
@@ -1284,7 +1306,7 @@ void* CBasicProcessing::CopyToDisplay(CPoint fullTargetOffset, CSize clippedTarg
 
 	uint8* pDIB = new(std::nothrow) uint8[(size_t)clippedTargetSize.cx * 4 * clippedTargetSize.cy];
 	if (pDIB == NULL) return NULL;
-	CRequestCopyToDisplay request(pPixels, sourceSize, fullTargetOffset, clippedTargetSize, pDIB, nChannels, pDisplayTransform, pToLinear);
+	CRequestCopyToDisplay request(pPixels, sourceSize, fullTargetOffset, clippedTargetSize, pDIB, nChannels, pDisplayTransform, pToLinear, pTables);
 	if (!CProcessingThreadPool::This().Process(&request)) {
 		delete[] pDIB;
 		return NULL;
@@ -2263,7 +2285,9 @@ static void* RotateToDIB(const CXMMImage* pSourceImg, int simdPixelsPerRegister,
 // Same as RotateToDIB() with simdPixelsPerRegister = 4, but the filtered linear light values (not rounded) are converted
 // with the display transform (PreciseDisplayColors=true) instead of the CToneCurveLUT::FromLinear tables.
 // Line j of the source holds target column j in block layout (4 x channel 0, 4 x channel 1, 4 x channel 2, next 4 pixels).
-static void* RotateToDIBDisplay(const CXMMImage* pSourceImg, const CDisplayRenderTransform* pDisplayTransform, uint8* pTarget) {
+// bClamp: the values are clamped to [0, 4095] (not for float sources: linear values outside of the working space are
+// kept, the display conversion clamps after converting them)
+static void* RotateToDIBDisplay(const CXMMImage* pSourceImg, const CDisplayRenderTransform* pDisplayTransform, uint8* pTarget, bool bClamp) {
 	const int nTargetWidth = pSourceImg->GetHeight();
 	const int nTargetLines = pSourceImg->GetWidth(); // padded to 4 lines, as written by RotateToDIB()
 	const size_t nSourceLineLen = (size_t)Helpers::DoPadding(pSourceImg->GetWidth(), 4) * 3;
@@ -2281,7 +2305,9 @@ static void* RotateToDIBDisplay(const CXMMImage* pSourceImg, const CDisplayRende
 			const float* pPixel = pBlock + x * nSourceLineLen;
 			for (int c = 0; c < 3; c++) {
 				float fValue = pPixel[c * 4];
-				fValue = (fValue < 0.0f) ? 0.0f : (fValue > 4095.0f) ? 4095.0f : fValue;
+				if (bClamp) {
+					fValue = (fValue < 0.0f) ? 0.0f : (fValue > 4095.0f) ? 4095.0f : fValue;
+				}
 				*pDst++ = fValue * (1.0f / 4095.0f);
 			}
 		}
@@ -2782,7 +2808,7 @@ void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, 
 	if (pImage4 == NULL) return NULL;
 	double t5 = Helpers::GetExactTickCount();
 	// Rotate back
-	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
+	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget, nChannels != CHANNELS_BGRF32) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
 	double t6 = Helpers::GetExactTickCount();
 
 	delete pImage4;
@@ -2835,7 +2861,7 @@ void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CS
 	CXMMImage* pImage4 = ApplyFilter_SSE(pImage3->GetHeight(), nTargetWidth, nTargetHeight, nStartX, 0, nIncrementX, kernelsX, nFilterOffsetX, pImage3, pDisplayTransform == NULL);
 	delete pImage3;
 	if (pImage4 == NULL) return NULL;
-	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
+	void* pTargetDIB = (pDisplayTransform != NULL) ? RotateToDIBDisplay(pImage4, pDisplayTransform, pTarget, nChannels != CHANNELS_BGRF32) : RotateToDIB(pImage4, 4, pTarget, pToneCurve);
 	delete pImage4;
 	
 	return pTargetDIB;
@@ -2971,7 +2997,7 @@ static CXMMImage* Rotate_AVX(const CXMMImage* pSourceImg) {
 static void FilterToDIB_AVX(const CXMMImage* pSourceImg, int nTargetWidth, int nStripLines,
 	int nStartX_FP, int nIncrementX_FP, const AVXFilterKernelBlock& filter, int nFilterOffset,
 	uint8* pTarget, int nTargetStride, const CDisplayRenderTransform* pDisplayTransform, float* pFloatLines,
-	const CToneCurveLUT* pTables) {
+	const CToneCurveLUT* pTables, bool bClamp) {
 
 	const int* pLUT0 = (const int*)pTables->FromLinear[0];
 	const int* pLUT1 = (const int*)pTables->FromLinear[1];
@@ -3018,10 +3044,16 @@ static void FilterToDIB_AVX(const CXMMImage* pSourceImg, int nTargetWidth, int n
 					pR += nLineLen;
 				}
 				if (pDisplayTransform != NULL) {
-					// Clamping [0, 4095] and scaling to [0, 1], stored as B, G, R per pixel for the display transform
-					_mm256_storeu_ps(fChannels[0], _mm256_mul_ps(_mm256_min_ps(_mm256_max_ps(ymmR, ymmZero), ymmMax), ymmScale));
-					_mm256_storeu_ps(fChannels[1], _mm256_mul_ps(_mm256_min_ps(_mm256_max_ps(ymmG, ymmZero), ymmMax), ymmScale));
-					_mm256_storeu_ps(fChannels[2], _mm256_mul_ps(_mm256_min_ps(_mm256_max_ps(ymmB, ymmZero), ymmMax), ymmScale));
+					// Clamping [0, 4095] (not for float sources, see bClamp) and scaling to [0, 1], stored as B, G, R per pixel
+					// for the display transform
+					if (bClamp) {
+						ymmR = _mm256_min_ps(_mm256_max_ps(ymmR, ymmZero), ymmMax);
+						ymmG = _mm256_min_ps(_mm256_max_ps(ymmG, ymmZero), ymmMax);
+						ymmB = _mm256_min_ps(_mm256_max_ps(ymmB, ymmZero), ymmMax);
+					}
+					_mm256_storeu_ps(fChannels[0], _mm256_mul_ps(ymmR, ymmScale));
+					_mm256_storeu_ps(fChannels[1], _mm256_mul_ps(ymmG, ymmScale));
+					_mm256_storeu_ps(fChannels[2], _mm256_mul_ps(ymmB, ymmScale));
 					for (int nLine = 0; nLine < nLines; nLine++) {
 						float* pFloatDst = pFloatLines + ((size_t)(nBlock * 8 + nLine) * nTargetWidth + nX + c) * 3;
 						pFloatDst[0] = fChannels[0][nLine];
@@ -3219,7 +3251,7 @@ static bool SampleTile_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CSi
 		// Resize X directly into the target DIB
 		FilterToDIB_AVX(pImage3, clippedTargetSize.cx, nStripSize, nStartX, nIncrementX, kernelsX, fullTargetOffset.x,
 						pTarget + (size_t)nTargetStride * 4 * nStripStart, nTargetStride,
-						pDisplayTransform, floatLines.empty() ? NULL : floatLines.data(), pToneCurve);
+						pDisplayTransform, floatLines.empty() ? NULL : floatLines.data(), pToneCurve, nChannels != CHANNELS_BGRF32);
 		delete pImage3;
 	}
 

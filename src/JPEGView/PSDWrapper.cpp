@@ -126,6 +126,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 	void* transform = NULL;
 	bool bWideGamutTransform = false; // transform to the wide gamut working space, see ICCProfileTransform::CreateWideGamutTransform()
 	void* pPixels16 = NULL; // 16 bit copy of the pixels, see ICCProfileTransform::KeepPrecisePixels()
+	void* pBGRA16 = NULL; // Lab with alpha: 16 bit B, G, R, A, blended to the 16 bit copy (Helpers::BlendAlphaToBGR48())
 	CJPEGImage* Image = NULL;
 	try {
 		long long nFileSize = Helpers::GetFileSize(hFile);
@@ -475,6 +476,10 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 				// in place, the 16 bit pixels are complete before the 8 bit pixels are written
 				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_Lab,
 					pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+			} else if (bWideGamutTransform && nColorMode == MODE_Lab && nChannels == 4) {
+				// 16 bit B, G, R, A (no 8 bit output), the 8 bit pixels are converted by DoTransform() below
+				pBGRA16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_LabA,
+					pPixelData, NULL, nWidth, nHeight, nRowSize);
 			}
 			bTransformed = pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
 		}
@@ -500,6 +505,10 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_LAB);
 			}
 		}
+		if (pBGRA16 != NULL && bTransformed) {
+			pPixels16 = Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, nTransparencyMode);
+			pBGRA16 = NULL; // deleted by BlendAlphaToBGR48()
+		}
 		Image->SetPrecisePixels(pPixels16);
 		pPixels16 = NULL; // owned by the image
 	} catch (...) {
@@ -514,6 +523,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 	delete[] pEXIFData;
 	delete[] pICCProfile;
 	delete[] static_cast<uint8*>(pPixels16);
+	delete[] static_cast<uint8*>(pBGRA16);
 	ICCProfileTransform::DeleteTransform(transform);
 	return Image;
 };

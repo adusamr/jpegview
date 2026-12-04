@@ -26,8 +26,12 @@ void* AvifReader::ReadImage(int& width,
 	void*& exif_chunk,
 	bool& outOfMemory,
 	const void* buffer,
-	int sizebytes)
+	int sizebytes,
+	void** ppBGRA16)
 {
+	if (ppBGRA16 != NULL) {
+		*ppBGRA16 = NULL;
+	}
 	outOfMemory = false;
 	width = height = 0;
 	nchannels = 4;
@@ -74,8 +78,27 @@ void* AvifReader::ReadImage(int& width,
 		DeleteCache();
 		return NULL;
 	}
+	avifRWData icc = cache.decoder->image->icc;
+	if (cache.transform == NULL) {
+		if (icc.size > 0) {
+			cache.transform = ICCProfileTransform::CreateTransform(icc.data, icc.size, ICCProfileTransform::FORMAT_BGRA);
+		} else {
+			// No ICC profile: use the color primaries and transfer characteristics of the nclx box (e.g. Display P3)
+			std::vector<unsigned char> cicpProfile = ICCProfileTransform::CreateProfileFromCICP(
+				cache.decoder->image->colorPrimaries, cache.decoder->image->transferCharacteristics);
+			if (!cicpProfile.empty()) {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
+			}
+			cache.transform = ICCProfileTransform::CreateTransform(cicpProfile.data(), (unsigned int)cicpProfile.size(), ICCProfileTransform::FORMAT_BGRA);
+		}
+	}
+
+	// PreciseDisplayColors=true: images with more than 8 bits per channel whose pixels stay in their color space (no
+	// transform) are converted to 16 bit B, G, R, A for the 16 bit copy of the pixels, and rounded to 8 bit from these
+	bool b16 = ppBGRA16 != NULL && cache.decoder->image->depth > 8 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels();
+	int nBytesPerPixel = b16 ? 8 : 4;
 	avifRGBImageSetDefaults(&cache.rgb, cache.decoder->image);
-	cache.rgb.depth = 8;
+	cache.rgb.depth = b16 ? 16 : 8;
 	cache.rgb.format = AVIF_RGB_FORMAT_BGRA;
 	cache.rgb.maxThreads = nthreads;
 
@@ -85,13 +108,13 @@ void* AvifReader::ReadImage(int& width,
 	frame_count = cache.decoder->imageCount;
 	frame_time = (int)(cache.decoder->imageTiming.duration * 1000.0);
 
-	size_t size = (size_t)width * nchannels * height;
+	size_t size = (size_t)width * nBytesPerPixel * height;
 	cache.rgb.pixels = new(std::nothrow) unsigned char[size];
 	if (cache.rgb.pixels == NULL) {
 		outOfMemory = true;
 		return NULL;
 	}
-	cache.rgb.rowBytes = width * nchannels;
+	cache.rgb.rowBytes = width * nBytesPerPixel;
 	result = avifImageYUVToRGB(cache.decoder->image, &cache.rgb);
 	if (result != AVIF_RESULT_OK) {
 		delete[] cache.rgb.pixels;
@@ -108,7 +131,8 @@ void* AvifReader::ReadImage(int& width,
 		if (avifCropRectConvertCleanApertureBox(&crop, clap, width, height, cache.decoder->image->yuvFormat, &diag)) {
 			POINT point = { crop.x, crop.y };
 			SIZE sz = { crop.width, crop.height };
-			void* pixels = CBasicProcessing::Crop32bpp(width, height, cache.rgb.pixels, CRect(point, sz));
+			void* pixels = b16 ? CBasicProcessing::Crop48bpp(width, height, cache.rgb.pixels, CRect(point, sz), 8) :
+				CBasicProcessing::Crop32bpp(width, height, cache.rgb.pixels, CRect(point, sz));
 			if (pixels != NULL) {
 				delete[] cache.rgb.pixels;
 				cache.rgb.pixels = (uint8_t*)pixels;
@@ -119,7 +143,8 @@ void* AvifReader::ReadImage(int& width,
 	}
 	if (flags & AVIF_TRANSFORM_IROT) {
 		int angle = 360 - cache.decoder->image->irot.angle * 90;
-		void* pixels = CBasicProcessing::Rotate32bpp(width, height, cache.rgb.pixels, angle);
+		void* pixels = b16 ? CBasicProcessing::Rotate48bpp(width, height, cache.rgb.pixels, angle, 8) :
+			CBasicProcessing::Rotate32bpp(width, height, cache.rgb.pixels, angle);
 		if (pixels != NULL) {
 			delete[] cache.rgb.pixels;
 			cache.rgb.pixels = (uint8_t*)pixels;
@@ -131,28 +156,29 @@ void* AvifReader::ReadImage(int& width,
 		}
 	}
 	if (flags & AVIF_TRANSFORM_IMIR) {
-		void* pixels = CBasicProcessing::Mirror32bpp(width, height, cache.rgb.pixels, cache.decoder->image->imir.axis);
+		void* pixels = b16 ? CBasicProcessing::Mirror48bpp(width, height, cache.rgb.pixels, cache.decoder->image->imir.axis != 0, 8) :
+			CBasicProcessing::Mirror32bpp(width, height, cache.rgb.pixels, cache.decoder->image->imir.axis);
 		if (pixels != NULL) {
 			delete[] cache.rgb.pixels;
 			cache.rgb.pixels = (uint8_t*)pixels;
 		}
 	}
 
-	avifRWData icc = cache.decoder->image->icc;
-	if (cache.transform == NULL) {
-		if (icc.size > 0) {
-			cache.transform = ICCProfileTransform::CreateTransform(icc.data, icc.size, ICCProfileTransform::FORMAT_BGRA);
-		} else {
-			// No ICC profile: use the color primaries and transfer characteristics of the nclx box (e.g. Display P3)
-			std::vector<unsigned char> cicpProfile = ICCProfileTransform::CreateProfileFromCICP(
-				cache.decoder->image->colorPrimaries, cache.decoder->image->transferCharacteristics);
-			if (!cicpProfile.empty()) {
-				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
-			}
-			cache.transform = ICCProfileTransform::CreateTransform(cicpProfile.data(), (unsigned int)cicpProfile.size(), ICCProfileTransform::FORMAT_BGRA);
+	if (b16) {
+		unsigned char* pixels8 = new(std::nothrow) unsigned char[(size_t)width * height * 4];
+		if (pixels8 == NULL) {
+			delete[] cache.rgb.pixels;
+			cache.rgb.pixels = NULL;
+			DeleteCache();
+			outOfMemory = true;
+			return NULL;
 		}
+		CBasicProcessing::ConvertBGRA16To8Bit(width, height, cache.rgb.pixels, pixels8);
+		*ppBGRA16 = cache.rgb.pixels;
+		cache.rgb.pixels = pixels8;
+	} else {
+		ICCProfileTransform::DoTransform(cache.transform, cache.rgb.pixels, cache.rgb.pixels, width, height);
 	}
-	ICCProfileTransform::DoTransform(cache.transform, cache.rgb.pixels, cache.rgb.pixels, width, height);
 
 	avifRWData exif = cache.decoder->image->exif;
 	if (exif.size > 8 && exif.size < 65528 && exif.data != NULL) {

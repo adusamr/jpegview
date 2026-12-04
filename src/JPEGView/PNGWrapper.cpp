@@ -7,6 +7,7 @@
 #include "MaxImageDef.h"
 #include "ICCProfileTransform.h"
 #include "SettingsProvider.h"
+#include "BasicProcessing.h"
 
 #include <stdexcept>
 #include <math.h>
@@ -166,6 +167,7 @@ struct PngReader::png_cache {
 	size_t buffer_size;
 	size_t buffer_offset;
 	void* transform;
+	bool b16; // still image read with 16 bits: p_frame holds 16 bit B, G, R, A, allocated with new uint8[] (see BeginReading())
 };
 
 PngReader::png_cache PngReader::cache = { 0 };
@@ -205,7 +207,7 @@ void BlendOver(unsigned char** rows_dst, unsigned char** rows_src, unsigned int 
 }
 #endif
 
-void* PngReader::ReadNextFrame(void** exif_chunk, png_uint_32* exif_size)
+void* PngReader::ReadNextFrame(void** exif_chunk, png_uint_32* exif_size, void** ppBGRA16)
 {
 	unsigned int j;
 	if (exif_chunk != NULL && exif_size != NULL) {
@@ -232,6 +234,20 @@ void* PngReader::ReadNextFrame(void** exif_chunk, png_uint_32* exif_size)
 		cache.p_frame = NULL;
 		cache.frame_index++;
 		cache.frame_index %= cache.frame_count;
+		if (cache.b16 && pixels != NULL) {
+			// 16 bit B, G, R, A (no transform, the pixels stay in their color space): rounded to 8 bit, the 16 bit pixels are
+			// handed over for the 16 bit copy of the pixels
+			unsigned char* pixels8 = new(std::nothrow) unsigned char[(size_t)cache.width * cache.height * 4];
+			if (pixels8 != NULL) {
+				CBasicProcessing::ConvertBGRA16To8Bit(cache.width, cache.height, pixels, pixels8);
+			}
+			if (pixels8 != NULL && ppBGRA16 != NULL) {
+				*ppBGRA16 = pixels;
+			} else {
+				delete[] (unsigned char*)pixels;
+			}
+			return pixels8;
+		}
 		if (cache.transform != NULL && pixels != NULL) {
 			ICCProfileTransform::DoTransform(cache.transform, pixels, pixels, cache.width, cache.height);
 		}
@@ -322,10 +338,22 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
             cache.transform = ICCProfileTransform::CreateTransform(colorProfile.data(), (unsigned int)colorProfile.size(), ICCProfileTransform::FORMAT_BGRA);
         }
 
+		// PreciseDisplayColors=true: still images with 16 bits per channel whose pixels stay in their color space are read
+		// with 16 bits, for the 16 bit copy of the pixels (see ReadNextFrame())
+		bool b16 = png_get_bit_depth(png_ptr, info_ptr) == 16 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels();
+#ifdef PNG_APNG_SUPPORTED
+		if (png_get_valid(png_ptr, info_ptr, PNG_INFO_acTL))
+			b16 = false;
+#endif
+
 		png_set_expand(png_ptr);
-		png_set_scale_16(png_ptr); // 16 bit to 8 bit rounded (png_set_strip_16() takes the high byte, too dark by up to 1)
+		if (b16) {
+			png_set_swap(png_ptr); // 16 bit values little endian
+		} else {
+			png_set_scale_16(png_ptr); // 16 bit to 8 bit rounded (png_set_strip_16() takes the high byte, too dark by up to 1)
+		}
 		png_set_gray_to_rgb(png_ptr);
-		png_set_add_alpha(png_ptr, 0xff, PNG_FILLER_AFTER);
+		png_set_add_alpha(png_ptr, b16 ? 0xffff : 0xff, PNG_FILLER_AFTER);
 		png_set_bgr(png_ptr);
 		(void)png_set_interlace_handling(png_ptr);
 		png_read_update_info(png_ptr, info_ptr);
@@ -355,7 +383,7 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 		if (png_get_valid(png_ptr, info_ptr, PNG_INFO_acTL))
 			bSingle = false;
 #endif
-		p_frame = (unsigned char*)malloc(size);
+		p_frame = b16 ? new(std::nothrow) unsigned char[size] : (unsigned char*)malloc(size);
 		rows_frame = (png_bytepp)malloc((size_t)height * sizeof(png_bytep));
 		rows_image = NULL;
 		if (!bSingle)
@@ -402,6 +430,7 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 			// cache ptrs here, only if valid
 			cache.info_ptr = info_ptr;
 			cache.png_ptr = png_ptr;
+			cache.b16 = b16;
 			cache.p_image = p_image;
 			cache.p_frame = p_frame;
 			cache.p_temp = p_temp;
@@ -419,7 +448,10 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 		free(p_image);
 		free(rows_image);
 		free(rows_frame);
-		free(p_frame);
+		if (b16)
+			delete[] p_frame;
+		else
+			free(p_frame);
 		free(p_temp);
 	}
 	png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
@@ -435,9 +467,12 @@ void* PngReader::ReadImage(int& width,
 	void*& exif_chunk,
 	bool& outOfMemory,
 	void* buffer,
-	size_t sizebytes)
+	size_t sizebytes,
+	void** ppBGRA16)
 {
 	exif_chunk = NULL;
+	if (ppBGRA16 != NULL)
+		*ppBGRA16 = NULL;
 	if (!cache.buffer) {
 		if (sizebytes < 8)
 			return NULL;
@@ -461,9 +496,9 @@ void* PngReader::ReadImage(int& width,
 	void* exif = NULL;
 	unsigned int exif_size = 0;
 	bool read_two = cache.frame_index < cache.first;
-	void* pixels = ReadNextFrame(&exif, &exif_size);
+	void* pixels = ReadNextFrame(&exif, &exif_size, ppBGRA16);
 	if (pixels && read_two)
-		pixels = ReadNextFrame(&exif, &exif_size);
+		pixels = ReadNextFrame(&exif, &exif_size, ppBGRA16);
 	
 	width = cache.width;
 	height = cache.height;
@@ -502,7 +537,10 @@ void PngReader::DeleteCacheInternal(bool free_buffer)
 	free(cache.rows_frame);
 	free(cache.rows_image);
 	free(cache.p_temp);
-	free(cache.p_frame);
+	if (cache.b16)
+		delete[] cache.p_frame;
+	else
+		free(cache.p_frame);
 	free(cache.p_image);
 	png_destroy_read_struct(&cache.png_ptr, &cache.info_ptr, NULL);
 	void* temp_buffer = cache.buffer;

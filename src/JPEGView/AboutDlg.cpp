@@ -180,7 +180,12 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		CString sDecoding;
 		if (pTransform != NULL) {
 			if (pImage->DIBUsesPrecisePixels()) {
-				sDecoding = CNLS::GetString(_T("sRGB table (16 bit)"));
+				if (pImage->GetPreciseFormat() == CJPEGImage::PRECISE_LINEAR_FLOAT) {
+					// image profile with lookup tables (or tone curves that cannot be inverted)
+					sDecoding = CNLS::GetString(_T("converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)"));
+				} else {
+					sDecoding = CNLS::GetString(pImage->HasProfileToneCurve() ? _T("table from the tone curves of the image profile (16 bit)") : _T("sRGB table (16 bit)"));
+				}
 			} else if (pTransform->IsEncodeSRGB()) {
 				sDecoding = CNLS::GetString(_T("sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)"));
 			} else if (pImage->HasProfileToneCurve()) {

@@ -233,6 +233,13 @@ static bool HasJPEGAdobeMarker(const void* pBuffer, long long nSize) {
 static const CLSID JV_CLSID_WICImagingFactory = { 0xcacaf262, 0x9370, 0x4615, { 0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a } };
 static const GUID JV_GUID_WICPixelFormat32bppCMYK = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x1c } };
 static const GUID JV_GUID_WICPixelFormat64bppCMYK = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x1f } };
+static const GUID JV_GUID_WICPixelFormat16bppGray = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x0b } };
+static const GUID JV_GUID_WICPixelFormat48bppRGB = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x15 } };
+static const GUID JV_GUID_WICPixelFormat48bppBGR = { 0xe605a384, 0xb468, 0x46ce, { 0xbb, 0x2e, 0x36, 0xf1, 0x80, 0xe6, 0x43, 0x13 } };
+static const GUID JV_GUID_WICPixelFormat64bppRGBA = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x16 } };
+static const GUID JV_GUID_WICPixelFormat64bppBGRA = { 0x1562ff7c, 0xd352, 0x46f9, { 0x97, 0x9e, 0x42, 0x97, 0x6b, 0x79, 0x22, 0x46 } };
+static const GUID JV_GUID_WICPixelFormat64bppPRGBA = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x17 } };
+static const GUID JV_GUID_WICPixelFormat64bppPBGRA = { 0x8c518e8e, 0xa4ec, 0x468b, { 0xae, 0x70, 0xc9, 0xa3, 0x5a, 0x9c, 0x55, 0x30 } };
 
 // Reads a frame of a CMYK image (TIFF) with WIC, as GDI+ only delivers RGB, and converts it with the embedded CMYK profile
 // with lcms2: to the wide gamut working space if the embedded color space is kept (bWideGamut is then set to true, see
@@ -313,6 +320,121 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 	delete[] pCMYK;
 	delete[] pDIB;
 	delete[] static_cast<uint8*>(pPixels16);
+	return pImage;
+}
+
+// PreciseDisplayColors=true: reads a frame of an image (TIFF) with 16 bits per channel (integer RGB, RGBA or gray) with
+// WIC, which delivers the 16 bit values (GDI+ only 8 bit): rounded to 8 bit for the image, and kept as 16 bit copy of the
+// pixels (CJPEGImage::SetPrecisePixels()), both alpha blended with the background. The pixels stay in their color space.
+// Returns NULL if the image has another pixel format or cannot be read - then GDI+ reads it as before.
+static CJPEGImage* ReadHighBitDepthImageWithWIC(LPCWSTR sFileName, int nFrameIndex, Helpers::ETransparencyMode eTransparencyMode, bool& isOutOfMemory) {
+	isOutOfMemory = false;
+	CJPEGImage* pImage = NULL;
+	uint8* pRaw = NULL; // the pixels as read
+	uint8* pBGRA16 = NULL;
+	uint8* pBGRA8 = NULL;
+	try {
+		CComPtr<IWICImagingFactory> pFactory;
+		CComPtr<IWICBitmapDecoder> pDecoder;
+		CComPtr<IWICBitmapFrameDecode> pFrame;
+		UINT nFrameCount = 0, nWidth = 0, nHeight = 0;
+		WICPixelFormatGUID pixelFormat;
+		if (FAILED(::CoCreateInstance(JV_CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), (void**)&pFactory)) ||
+			FAILED(pFactory->CreateDecoderFromFilename(sFileName, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &pDecoder)) ||
+			FAILED(pDecoder->GetFrameCount(&nFrameCount)) || nFrameCount == 0) {
+			return NULL;
+		}
+		nFrameIndex = max(0, min((int)nFrameCount - 1, nFrameIndex));
+		if (FAILED(pDecoder->GetFrame(nFrameIndex, &pFrame)) || FAILED(pFrame->GetPixelFormat(&pixelFormat))) {
+			return NULL;
+		}
+		// bytes per pixel as read and channel layout
+		int nRawBytes = 0;
+		bool bGray = false, bBGR = false, bAlpha = false, bPremultiplied = false;
+		if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat16bppGray)) {
+			nRawBytes = 2; bGray = true;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat48bppRGB)) {
+			nRawBytes = 6;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat48bppBGR)) {
+			nRawBytes = 6; bBGR = true;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat64bppRGBA)) {
+			nRawBytes = 8; bAlpha = true;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat64bppBGRA)) {
+			nRawBytes = 8; bAlpha = true; bBGR = true;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat64bppPRGBA)) {
+			nRawBytes = 8; bAlpha = true; bPremultiplied = true;
+		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat64bppPBGRA)) {
+			nRawBytes = 8; bAlpha = true; bPremultiplied = true; bBGR = true;
+		} else {
+			return NULL; // 8 bit, floating point, CMYK, ...
+		}
+		if (FAILED(pFrame->GetSize(&nWidth, &nHeight)) || nWidth == 0 || nHeight == 0 ||
+			nWidth > MAX_IMAGE_DIMENSION || nHeight > MAX_IMAGE_DIMENSION) {
+			return NULL;
+		}
+		if ((double)nWidth * nHeight > MAX_IMAGE_PIXELS || (double)nWidth * nHeight * nRawBytes > UINT_MAX) {
+			return NULL; // GDI+ (or WIC in 8 bit) reads it as before
+		}
+		const size_t nRawStride = (size_t)nWidth * nRawBytes;
+		pRaw = new(std::nothrow) uint8[nRawStride * nHeight];
+		pBGRA16 = new(std::nothrow) uint8[(size_t)nWidth * nHeight * 8];
+		pBGRA8 = new(std::nothrow) uint8[(size_t)nWidth * nHeight * 4];
+		if (pRaw == NULL || pBGRA16 == NULL || pBGRA8 == NULL) {
+			isOutOfMemory = true;
+		} else if (SUCCEEDED(pFrame->CopyPixels(NULL, (UINT)nRawStride, (UINT)(nRawStride * nHeight), pRaw))) {
+			// to 16 bit B, G, R, A with straight alpha
+			const uint8* pSource = pRaw;
+			uint16* pTarget = (uint16*)pBGRA16;
+			const int nW = (int)nWidth;
+			CBasicProcessing::ProcessInParallel(nW, (int)nHeight, [=](int nFirstLine, int nEndLine) {
+				for (int y = nFirstLine; y < nEndLine; y++) {
+					const uint16* s = (const uint16*)(pSource + (size_t)y * nRawStride);
+					uint16* d = pTarget + (size_t)y * nW * 4;
+					for (int x = 0; x < nW; x++, d += 4) {
+						uint32 r, g, b, a = 65535;
+						if (bGray) {
+							r = g = b = s[0];
+							s += 1;
+						} else {
+							r = s[bBGR ? 2 : 0];
+							g = s[1];
+							b = s[bBGR ? 0 : 2];
+							if (bAlpha) {
+								a = s[3];
+								s += 4;
+							} else {
+								s += 3;
+							}
+						}
+						if (bPremultiplied && a != 65535) {
+							if (a == 0) {
+								r = g = b = 0;
+							} else {
+								r = min(65535u, (r * 65535u + a / 2) / a);
+								g = min(65535u, (g * 65535u + a / 2) / a);
+								b = min(65535u, (b * 65535u + a / 2) / a);
+							}
+						}
+						d[0] = (uint16)b; d[1] = (uint16)g; d[2] = (uint16)r; d[3] = (uint16)a;
+					}
+				}
+			});
+			CBasicProcessing::ConvertBGRA16To8Bit(nW, (int)nHeight, pBGRA16, pBGRA8);
+			if (bAlpha) {
+				Helpers::BlendAlpha((uint32*)pBGRA8, nW, (int)nHeight, eTransparencyMode);
+			}
+			pImage = new CJPEGImage(nW, (int)nHeight, pBGRA8, NULL, 4, 0, IF_TIFF, false, nFrameIndex, nFrameCount, 100);
+			pBGRA8 = NULL; // owned by the image
+			pImage->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nW, (int)nHeight, eTransparencyMode));
+			pBGRA16 = NULL; // deleted by BlendAlphaToBGR48()
+		}
+	} catch (...) {
+		delete pImage;
+		pImage = NULL;
+	}
+	delete[] pRaw;
+	delete[] pBGRA16;
+	delete[] pBGRA8;
 	return pImage;
 }
 
@@ -679,6 +801,8 @@ void CImageLoadThread::ProcessRequest(CRequestBase& request) {
 		// The pixels stay as they are: for profiles with other tone curves than the sRGB curve, the image gets lookup tables
 		// built from the profile's curves for resampling in linear light (see CJPEGImage::SetICCProfile())
 		rq.Image->SetICCProfile(profile);
+		// PreciseDisplayColors=true: profiles that cannot be decoded with tone curves are converted to linear light now
+		rq.Image->CreateLinearPixelsIfNeeded();
 		ICCProfileTransform::ResetCapturedProfile();
 		rq.Image->SetLoadTickCount(Helpers::GetExactTickCount() - dStartTime); 
 		if (!ProcessImageAfterLoad(&rq)) {
@@ -1057,13 +1181,14 @@ void CImageLoadThread::ProcessReadPNGRequest(CRequest* request) {
 			bool bHasAnimation;
 			uint8* pPixelData = NULL;
 			void* pEXIFData = NULL;
+			void* pBGRA16 = NULL; // 16 bit pixels (PreciseDisplayColors=true, see Helpers::BlendAlphaToBGR48())
 
 #ifndef WINXP
 			// libpng reads the embedded profile (iCCP) and lcms2 applies it (see PngReader), so GDI+ is only needed for
 			// color management if lcms2 is not available
 			bool bUseGDIPlus = CSettingsProvider::This().UseImageColorProfiles() && !ICCProfileTransform::IsAvailable();
 			if (bUseCachedDecoder || !bUseGDIPlus || PngReader::MustUseLibpng(pBuffer, nFileSize))
-				pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+				pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 #endif
 
 			if (pPixelData != NULL) {
@@ -1072,6 +1197,7 @@ void CImageLoadThread::ProcessReadPNGRequest(CRequest* request) {
 				// Multiply alpha value into each AABBGGRR pixel
 				Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_PNG, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
+				request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 			} else {
 				DeleteCachedPngDecoder();
 				
@@ -1148,8 +1274,8 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 			int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 			bool bHasAnimation;
 			void* pEXIFData = NULL;
-			void* pPixels16 = NULL;
-			uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pPixels16);
+			void* pBGRA16 = NULL; // 16 bit pixels (PreciseDisplayColors=true, see Helpers::BlendAlphaToBGR48())
+			uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 			if (pPixelData != NULL) {
 				if (bHasAnimation) {
 					m_sLastJxlFileName = sFileName;
@@ -1157,7 +1283,7 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 				// Multiply alpha value into each AABBGGRR pixel
 				Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_JXL, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
-				request->Image->SetPrecisePixels(pPixels16);
+				request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 				free(pEXIFData);
 			} else {
 				DeleteCachedJxlDecoder();
@@ -1225,14 +1351,16 @@ void CImageLoadThread::ProcessReadAVIFRequest(CRequest* request) {
 			int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 			bool bHasAnimation;
 			void* pEXIFData = NULL;
+			void* pBGRA16 = NULL; // 16 bit pixels (PreciseDisplayColors=true, see Helpers::BlendAlphaToBGR48())
 			uint8* pPixelData = (uint8*)AvifReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, request->FrameIndex, 
-				nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+				nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 			if (pPixelData != NULL) {
 				if (bHasAnimation)
 					m_sLastAvifFileName = sFileName;
 				// Multiply alpha value into each AABBGGRR pixel
 				Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_AVIF, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
+				request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 				free(pEXIFData);
 				bSuccess = true;
 			} else {
@@ -1285,11 +1413,13 @@ void CImageLoadThread::ProcessReadHEIFRequest(CRequest* request) {
 			nFrameCount = 1;
 			nFrameTimeMs = 0;
 			void* pEXIFData = NULL;
-			uint8* pPixelData = (uint8*)HeifReader::ReadImage(nWidth, nHeight, nBPP, nFrameCount, pEXIFData, request->OutOfMemory, request->FrameIndex, pBuffer, nFileSize);
+			void* pBGRA16 = NULL; // 16 bit pixels (PreciseDisplayColors=true, see Helpers::BlendAlphaToBGR48())
+			uint8* pPixelData = (uint8*)HeifReader::ReadImage(nWidth, nHeight, nBPP, nFrameCount, pEXIFData, request->OutOfMemory, request->FrameIndex, pBuffer, nFileSize, &pBGRA16);
 			if (pPixelData != NULL) {
 				// Multiply alpha value into each AABBGGRR pixel
 				Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, nBPP, 0, IF_HEIF, false, request->FrameIndex, nFrameCount, nFrameTimeMs);
+				request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 				free(pEXIFData);
 			}
 		}
@@ -1423,6 +1553,19 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 						ICCProfileTransform::CaptureWideGamutProfile();
 						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CMYK, ICCProfileTransform::GetProfileName(profile.data(), (unsigned int)profile.size()));
 					}
+					return;
+				}
+			}
+			// PreciseDisplayColors=true: TIFFs with 16 bits per channel are read with WIC to keep the 16 bit values, if their
+			// pixels stay in their color space (no profile, sRGB, or an RGB profile that is kept with the image)
+			if (bRGBProfile && GetBitmapFormat(pBitmap) == IF_TIFF && ICCProfileTransform::KeepPrecisePixels()) {
+				bool bKept = profile.empty() || ICCProfileTransform::CaptureProfile(profile.data(), (unsigned int)profile.size()) ||
+					ICCProfileTransform::IsSRGBProfile(profile.data(), (unsigned int)profile.size());
+				bool isOutOfMemory = false;
+				CJPEGImage* pImage = bKept ? ReadHighBitDepthImageWithWIC(sFileName, request->FrameIndex, request->ProcessParams.TransparencyMode, isOutOfMemory) : NULL;
+				if (pImage != NULL) {
+					DeleteCachedGDIBitmap(); // the cached bitmap must not be used for the next frame
+					request->Image = pImage;
 					return;
 				}
 			}
@@ -1762,8 +1905,8 @@ Note on "request->FrameIndex":
 						int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 						bool bHasAnimation = false;
 						void* pEXIFData = NULL;
-						void* pPixels16 = NULL;
-						uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pPixels16);
+						void* pBGRA16 = NULL;
+						uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 						if (pPixelData != NULL) {
 							if (bHasAnimation) {
 								bZipBufferHandedOver = true; // Decoder caches buffer. Don't free.
@@ -1773,7 +1916,7 @@ Note on "request->FrameIndex":
 							// Multiply alpha value into each AABBGGRR pixel
 							Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 							request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_JXL, EXTRA_MANGA_PARAMS);
-							request->Image->SetPrecisePixels(pPixels16);
+							request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 							free(pEXIFData);
 							if (request->Image) bSuccess = true;
 						}
@@ -1812,7 +1955,8 @@ Note on "request->FrameIndex":
 						int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 						bool bHasAnimation;
 						void* pEXIFData = NULL;
-						uint8* pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+						void* pBGRA16 = NULL;
+						uint8* pPixelData = (uint8*)PngReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 						if (pPixelData != NULL) {
 							if (bHasAnimation) {
 								bZipBufferHandedOver = true; // Decoder caches buffer. Don't free.
@@ -1821,6 +1965,7 @@ Note on "request->FrameIndex":
 							// Multiply alpha value into each AABBGGRR pixel
 							Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 							request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_PNG, EXTRA_MANGA_PARAMS);
+							request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 							free(pEXIFData);
 							if (request->Image) bSuccess = true;
 						}
@@ -1908,7 +2053,8 @@ Note on "request->FrameIndex":
 						int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 						bool bHasAnimation;
 						void* pEXIFData = NULL;
-						uint8* pPixelData = (uint8*)AvifReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameIndexFixed, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+						void* pBGRA16 = NULL;
+						uint8* pPixelData = (uint8*)AvifReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameIndexFixed, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize, &pBGRA16);
 						if (pPixelData != NULL) {
 							if (bHasAnimation) {
 								bZipBufferHandedOver = true; // Decoder caches buffer. Don't free.
@@ -1917,6 +2063,7 @@ Note on "request->FrameIndex":
 							// Multiply alpha value into each AABBGGRR pixel
 							Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 							request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_AVIF, EXTRA_MANGA_PARAMS);
+							request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 							free(pEXIFData);
 							if (request->Image) bSuccess = true;
 						} else {
@@ -1932,12 +2079,14 @@ Note on "request->FrameIndex":
 							nFrameCount = 1;
 							nFrameTimeMs = 0;
 							void* pEXIFData = NULL;
-							uint8* pPixelData = (uint8*)HeifReader::ReadImage(nWidth, nHeight, nBPP, nFrameCount, pEXIFData, request->OutOfMemory, nFrameIndexFixed, pBuffer, nFileSize);
+							void* pBGRA16 = NULL;
+							uint8* pPixelData = (uint8*)HeifReader::ReadImage(nWidth, nHeight, nBPP, nFrameCount, pEXIFData, request->OutOfMemory, nFrameIndexFixed, pBuffer, nFileSize, &pBGRA16);
 							if (pPixelData != NULL) {
 								// Multiply alpha value into each AABBGGRR pixel
 								Helpers::BlendAlpha((uint32*)pPixelData, nWidth, nHeight, request->ProcessParams.TransparencyMode);
 
 								request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, nBPP, 0, IF_HEIF, EXTRA_MANGA_PARAMS);
+								request->Image->SetPrecisePixels(Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, request->ProcessParams.TransparencyMode));
 								free(pEXIFData);
 								if (request->Image) {
 									bSuccess = true;

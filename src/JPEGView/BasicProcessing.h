@@ -75,15 +75,20 @@ public:
 	static void* Rotate24bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW);
 	static void* Mirror24bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally);
 
-	// Same as Rotate24bpp(), Mirror24bpp() and Crop32bpp() for 48 bpp images: 16 bit B, G, R per pixel, lines padded to
-	// 4 bytes (the 16 bit copy of the pixels, see CJPEGImage::SetPrecisePixels()). The padding bytes are set to zero.
-	static void* Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW);
-	static void* Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally);
-	static void* Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect);
+	// Same as Rotate24bpp(), Mirror24bpp() and Crop32bpp() for the precise copy of the pixels (see
+	// CJPEGImage::SetPrecisePixels()): 48 bpp (16 bit B, G, R per pixel) by default, or nBytesPerPixel bytes per pixel
+	// (e.g. 12 for 32 bit float B, G, R, 8 for 16 bit B, G, R, A), lines padded to 4 bytes. The padding bytes are set to zero.
+	static void* Rotate48bpp(int nWidth, int nHeight, const void* pPixels, int nRotationAngleCW, int nBytesPerPixel = 6);
+	static void* Mirror48bpp(int nWidth, int nHeight, const void* pPixels, bool bHorizontally, int nBytesPerPixel = 6);
+	static void* Crop48bpp(int nWidth, int nHeight, const void* pPixels, CRect cropRect, int nBytesPerPixel = 6);
 
 	// Rounds the pixels of a 48 bpp image (see Rotate48bpp()) to 8 bit: writes nChannels = 3 (BGR, lines padded to
 	// 4 bytes) or 4 (BGRA, alpha 255) bytes per pixel to the preallocated pTarget. Multithreaded.
 	static void Convert48bppTo8Bit(int nWidth, int nHeight, const void* pPixels48, void* pTarget, int nChannels);
+
+	// Rounds 16 bit B, G, R, A pixels (8 bytes per pixel, lines not padded) to 8 bit B, G, R, A, written to the
+	// preallocated pTarget (4 bytes per pixel). Multithreaded.
+	static void ConvertBGRA16To8Bit(int nWidth, int nHeight, const void* pBGRA16, void* pTarget);
 
 	// Calls processLines(nFirstLine, nEndLine) for ranges covering the lines 0 to nHeight - 1, in parallel on the
 	// processing thread pool (nWidth: line length in pixels, used to decide if threads are worth it)

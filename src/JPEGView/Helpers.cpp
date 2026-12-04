@@ -6,6 +6,7 @@
 #include "JPEGImage.h"
 #include "FileList.h"
 #include "SettingsProvider.h"
+#include "BasicProcessing.h"
 #include <math.h>
 #include <thread>	// [GF] Needed for NumConcurrentThreads()
 
@@ -1215,6 +1216,49 @@ bool StillEnoughFree() {
 				}
 			}
 		}
+	}
+
+	void* BlendAlphaToBGR48(void* pBGRA16, int nWidth, int nHeight, Helpers::ETransparencyMode nTransparencyMode)
+	{
+		if (pBGRA16 == NULL) {
+			return NULL;
+		}
+		const size_t nStride = (size_t)DoPadding(nWidth * 6, 4);
+		uint8* pBGR48 = new(std::nothrow) uint8[nStride * nHeight];
+		if (pBGR48 != NULL) {
+			// the same background as BlendAlpha(), 8 bit values to 16 bit
+			COLORREF nTransparency = CSettingsProvider::This().ColorTransparency();
+			if (nTransparencyMode == Helpers::TP_BLEND_INVERSE) {
+				nTransparency = ~(nTransparency & 0xffffff);
+			}
+			const bool bCheckerboard = nTransparencyMode == Helpers::TP_CHECKERBOARD;
+			const uint16* pSource = (const uint16*)pBGRA16;
+			CBasicProcessing::ProcessInParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+				for (int y = nFirstLine; y < nEndLine; y++) {
+					const uint16* s = pSource + (size_t)y * nWidth * 4;
+					uint16* d = (uint16*)(pBGR48 + (size_t)y * nStride);
+					for (int x = 0; x < nWidth; x++, s += 4, d += 3) {
+						const uint32 a = s[3];
+						if (a == 65535) {
+							d[0] = s[0]; d[1] = s[1]; d[2] = s[2];
+							continue;
+						}
+						COLORREF background = nTransparency;
+						if (bCheckerboard) {
+							// white and light gray, as AlphaBlendBackground()
+							background = (((x & 0x10) && ((y & 0x10) == 0)) || ((y & 0x10) && ((x & 0x10) == 0))) ? 0x00ffffff : 0x00c0c0c0;
+						}
+						const unsigned long long na = 65535 - a;
+						d[0] = (uint16)(((unsigned long long)s[0] * a + (unsigned long long)GetBValue(background) * 257 * na + 32767) / 65535);
+						d[1] = (uint16)(((unsigned long long)s[1] * a + (unsigned long long)GetGValue(background) * 257 * na + 32767) / 65535);
+						d[2] = (uint16)(((unsigned long long)s[2] * a + (unsigned long long)GetRValue(background) * 257 * na + 32767) / 65535);
+					}
+					memset(d, 0, nStride - (size_t)nWidth * 6); // padding
+				}
+			});
+		}
+		delete[] static_cast<uint8*>(pBGRA16);
+		return pBGR48;
 	}
 
 	// Funktionszeiger-Typ für wine_get_version definieren

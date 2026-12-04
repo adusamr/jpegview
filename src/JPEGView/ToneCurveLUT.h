@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 // Lookup tables of the high quality resampling filter between the 8 bit values of an image and the linear light
 // values it filters (0..4095, 12 bit scale). One table per channel, in the channel order of the DIBs: B, G, R.
@@ -19,14 +20,25 @@ struct CToneCurveLUT {
 	// pLUT, or the sRGB tables if pLUT is NULL
 	static const CToneCurveLUT* Get(const CToneCurveLUT* pLUT) { return (pLUT != NULL) ? pLUT : GetSRGB(); }
 
-	// 16 bit value of the sRGB tone curve -> linear 0..4095 (65536 floats, exact), for the 16 bit copy of the pixels of
-	// some images (CJPEGImage::SetPrecisePixels(), always encoded with the sRGB tone curve)
+	// 16 bit value -> linear 0..4095 (65536 floats per channel, exact), for the 16 bit copy of the pixels
+	// (CJPEGImage::SetPrecisePixels()). Built from the tone curves of the profile when 16 bit copies are kept
+	// (ICCProfileTransform::KeepPrecisePixels()), empty otherwise and for GetSRGB().
+	std::vector<float> ToLinear16[3];
+	// The 16 bit table of channel c (B, G, R): ToLinear16[c], or the table of the sRGB tone curve if it is empty
+	const float* GetToLinear16(int c) const { return ToLinear16[c].empty() ? GetSRGB16ToLinear() : ToLinear16[c].data(); }
+
+	// 16 bit value of the sRGB tone curve -> linear 0..4095 (65536 floats, exact)
 	static const float* GetSRGB16ToLinear();
 };
 
-// Passed as number of channels for 16 bit source pixels (B, G, R, 16 bit each, sRGB tone curve, rows padded to 4 bytes,
-// see CJPEGImage::SetPrecisePixels()) instead of 3 or 4: like these, it is the number of bytes per pixel
+// Passed as number of channels for the source pixels of the resampler instead of 3 or 4, for the high precision copy of
+// the pixels (see CJPEGImage::SetPrecisePixels()). Like 3 and 4, it is the number of bytes per pixel; rows are padded to
+// 4 bytes.
+// 16 bit B, G, R, encoded with the tone curves of the image profile (decoded with CToneCurveLUT::GetToLinear16())
 const int CHANNELS_BGR16 = 6;
+// 32 bit float B, G, R, linear light in the linear working space (ICCProfileTransform::GetLinearWorkingProfile()),
+// 0..1 for colors inside its gamut (values outside are kept)
+const int CHANNELS_BGRF32 = 12;
 
 // NULL means the sRGB tone curve
 typedef std::shared_ptr<const CToneCurveLUT> ToneCurveLUTPtr;

@@ -207,15 +207,32 @@ public:
 	// remove original pixels from class - OriginalPixels() will return NULL afterwards
 	void DetachOriginalPixels() { m_pOrigPixels = NULL; FreeHalfSizePixels(); FreePrecisePixels(); }
 
-	// Gives the image a 16 bit copy of its pixels (takes ownership, allocated with new uint8[]): B, G, R with 16 bits
-	// each, lines padded to 4 bytes, in the color space of the image encoded with the sRGB tone curve (the wide gamut
-	// working space, see ICCProfileTransform::KeepPrecisePixels()). The image must be opaque. It is only used by the
-	// floating point conversion to the display (PreciseDisplayColors=true: high quality resampling and 1:1, see
-	// GetDisplayRenderTransform()) instead of the 8 bit pixels, which are used for everything else. Rotation by multiples
-	// of 90 degrees, mirroring and cropping keep it, other changes of the original pixels drop it.
-	void SetPrecisePixels(void* pPixels16);
-	// True if the image has a 16 bit copy of its pixels (see SetPrecisePixels())
+	// Format of the high precision copy of the pixels (see SetPrecisePixels())
+	enum EPreciseFormat {
+		// 16 bit B, G, R (6 bytes per pixel), in the color space and with the tone curves of the image profile
+		// (CHANNELS_BGR16, decoded with the 16 bit tables of the tone curves, see SetICCProfile())
+		PRECISE_BGR16,
+		// 32 bit float B, G, R (12 bytes per pixel), linear light in ICCProfileTransform::GetLinearWorkingProfile(),
+		// values outside of 0..1 kept (CHANNELS_BGRF32). For images whose profile cannot be decoded with tone curves
+		// (see CreateLinearPixelsIfNeeded()).
+		PRECISE_LINEAR_FLOAT
+	};
+	// Gives the image a high precision copy of its pixels (takes ownership, allocated with new uint8[], lines padded to
+	// 4 bytes, alpha blended with the background like the 8 bit pixels), see EPreciseFormat. Only with
+	// PreciseDisplayColors=true (see ICCProfileTransform::KeepPrecisePixels()). It is only used by the floating point
+	// conversion to the display (high quality resampling and 1:1, see GetDisplayRenderTransform()) instead of the 8 bit
+	// pixels, which are used for everything else. Rotation by multiples of 90 degrees, mirroring and cropping keep it,
+	// other changes of the original pixels drop it.
+	void SetPrecisePixels(void* pPixels, EPreciseFormat eFormat = PRECISE_BGR16);
+	// True if the image has a high precision copy of its pixels (see SetPrecisePixels())
 	bool HasPrecisePixels() const { return m_pOrigPixels16 != NULL; }
+	// Format of the high precision copy, if there is one (see HasPrecisePixels())
+	EPreciseFormat GetPreciseFormat() const { return m_ePreciseFormat; }
+	// For images whose profile cannot be decoded with tone curves (lookup tables, see
+	// ICCProfileTransform::NeedsLinearConversion()): converts the pixels to linear light with lcms2 in floating point and
+	// keeps them as PRECISE_LINEAR_FLOAT copy, made from the 16 bit copy if there is one, else from the 8 bit pixels.
+	// Called by the image loader after SetICCProfile(). Does nothing for other images.
+	void CreateLinearPixelsIfNeeded();
 
 	// returns the number of channels in the OriginalPixels (3 or 4, corresponding to 24 bpp and 32 bpp)
 	int OriginalChannels() const { return m_nOriginalChannels; }
@@ -266,8 +283,9 @@ public:
 	// True if the resampler decodes the pixels with tables built from the tone curves of the image profile instead of the
 	// sRGB tables (see SetICCProfile())
 	bool HasProfileToneCurve() const { return m_pToneCurveLUT != NULL; }
-	// True if the conversion to the display of the current DIB used the 16 bit copy of the pixels (see SetPrecisePixels())
-	bool DIBUsesPrecisePixels() const { return m_pDIBRenderTransform != NULL && m_pOrigPixels16 != NULL && m_pToneCurveLUT == NULL; }
+	// True if the conversion to the display of the current DIB used the high precision copy of the pixels (see
+	// SetPrecisePixels() and GetPreciseFormat())
+	bool DIBUsesPrecisePixels() const { return UsesPrecisePixels(m_pDIBRenderTransform.get()); }
 
 	// Where the color information of the image came from (set by the image loader, shown in the About dialog)
 	void SetColorSource(const ICCProfileTransform::CColorSource& colorSource) { m_colorSource = colorSource; }
@@ -415,8 +433,9 @@ private:
 	// Original pixel data - only rotations and crop are done directly on this data because this is non-destructive
 	// The data is not modified in all other cases
 	void* m_pOrigPixels;
-	// 16 bit copy of the original pixels, NULL if none (see SetPrecisePixels())
+	// High precision copy of the original pixels, NULL if none (see SetPrecisePixels())
 	void* m_pOrigPixels16;
+	EPreciseFormat m_ePreciseFormat; // format of m_pOrigPixels16
 	ICCProfileTransform::CColorSource m_colorSource; // see SetColorSource()
 	void* m_pEXIFData;
 	CRawMetadata* m_pRawMetadata;
@@ -588,6 +607,12 @@ private:
 
 	void FreeHalfSizePixels() { delete[] static_cast<uint8*>(m_pHalfSizePixels); m_pHalfSizePixels = NULL; m_HalfSize = CSize(0, 0); }
 	void FreePrecisePixels() { delete[] static_cast<uint8*>(m_pOrigPixels16); m_pOrigPixels16 = NULL; }
+	// Bytes per pixel of the high precision copy (see EPreciseFormat)
+	int PreciseBytesPerPixel() const { return (m_ePreciseFormat == PRECISE_LINEAR_FLOAT) ? CHANNELS_BGRF32 : CHANNELS_BGR16; }
+	// True if the resampler converts from the high precision copy when converting to the display with pTransform (see
+	// GetDisplayRenderTransform()): the transform from the linear working space for the float copy, a transform that
+	// decodes with the tone curves of the image for the 16 bit copy
+	bool UsesPrecisePixels(const CDisplayRenderTransform* pTransform) const;
 
 	EResizeType GetResizeType(CSize targetSize, CSize sourceSize);
 
