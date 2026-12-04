@@ -41,8 +41,8 @@ Changes:
   (also with PreciseDisplayColors=false). With PreciseDisplayColors=true they are converted with their 16-bit values
   (16-bit CMYK input to Little CMS). Tested with a 16-bit CMYK TIFF (SWOP profile, ramps and random colors), display
   treated as sRGB: the 100% view matches Little CMS in float (1% of the ramp pixels 1 level off; 3.3% of the random
-  colors off, up to 9 levels where very heavy ink gives colors slightly outside of Rec.2020 that the working space
-  clips), before all pixels were off, by up to 52 levels; zoomed views are smooth. With PreciseDisplayColors=false
+  colors off, up to 9 levels on very dark colors that come out slightly below zero in Rec.2020, which the working
+  space clips), before all pixels were off, by up to 52 levels; zoomed views are smooth. With PreciseDisplayColors=false
   at most 6 (ramps) or 13 levels (colors) off from the best result from 8 bit CMYK, before up to 50 or 66. 8-bit
   CMYK TIFFs are unchanged.
 
