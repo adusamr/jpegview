@@ -34,7 +34,8 @@ struct CToneCurveLUT {
 // Passed as number of channels for the source pixels of the resampler instead of 3 or 4, for the high precision copy of
 // the pixels (see CJPEGImage::SetPrecisePixels()). Like 3 and 4, it is the number of bytes per pixel; rows are padded to
 // 4 bytes.
-// 16 bit B, G, R, encoded with the tone curves of the image profile (decoded with CToneCurveLUT::GetToLinear16())
+// 16 bit B, G, R, encoded with the tone curves of the image profile (decoded with CToneCurveLUT::GetToLinear16()), or
+// with the sRGB tone curve of the wide gamut working space (CJPEGImage::PRECISE_WORKING_SPACE_BGR16)
 const int CHANNELS_BGR16 = 6;
 // 32 bit float B, G, R, linear light in the linear working space (ICCProfileTransform::GetLinearWorkingProfile()),
 // 0..1 for colors inside its gamut (values outside are kept)

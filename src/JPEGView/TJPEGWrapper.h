@@ -23,8 +23,8 @@ public:
 	// (see ICCProfileTransform::CreateWideGamutTransform()). Returns data in the same form as ReadImage() with 3 bytes per pixel,
 	// NULL if the image is not a CMYK JPEG or cannot be read.
 	// profile16, format16, ppPixels16: if profile16 is given (the CMYK profile of the transform, format16 its
-	// ICCProfileTransform::PixelFormat), the pixels are converted with 16 bit output instead, see
-	// ICCProfileTransform::DoWideGamutTransform16(): *ppPixels16 receives the 16 bit pixels (NULL if not possible).
+	// ICCProfileTransform::PixelFormat), the pixels are also converted for the high precision copy, see
+	// ICCProfileTransform::DoPreciseWideGamutTransform(): *ppPixels16 receives it (NULL if not possible).
 	static void * ReadImageCMYK(int &width,
 						 int &height,
 						 TJSAMP &chromoSubsampling,

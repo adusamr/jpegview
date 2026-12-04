@@ -111,6 +111,8 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		CString sSource;
 		const ICCProfileTransform::CColorSource& source = pImage->GetColorSource();
 		bool b16Bit = pImage->HasPrecisePixels();
+		// high precision copy of CMYK and Lab images as float linear light (LinearFloatWorkingSpace=true)
+		bool bLinearFloat = b16Bit && pImage->GetPreciseFormat() == CJPEGImage::PRECISE_LINEAR_FLOAT;
 		if (!sp.UseImageColorProfiles()) {
 			sSource = CNLS::GetString(_T("not used (ImageColorProfile=false), treated as sRGB"));
 		} else if (!ICCProfileTransform::IsAvailable()) {
@@ -118,12 +120,19 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		} else {
 			switch (source.Source) {
 				case ICCProfileTransform::COLOR_SOURCE_CMYK:
-					sSource = source.ProfileName.IsEmpty() ?
-						GetWorkingSpaceSourceText(_T("CMYK, converted to 16-bit Rec.2020 working space"), _T("CMYK, converted to 8-bit Rec.2020 working space"), b16Bit, NULL) :
-						GetWorkingSpaceSourceText(_T("CMYK (%s), converted to 16-bit Rec.2020 working space"), _T("CMYK (%s), converted to 8-bit Rec.2020 working space"), b16Bit, source.ProfileName);
+					if (bLinearFloat) {
+						sSource = source.ProfileName.IsEmpty() ?
+							CString(CNLS::GetString(_T("CMYK, converted to 32-bit float linear Rec.2020 working space"))) :
+							FormatString(_T("CMYK (%s), converted to 32-bit float linear Rec.2020 working space"), source.ProfileName);
+					} else {
+						sSource = source.ProfileName.IsEmpty() ?
+							GetWorkingSpaceSourceText(_T("CMYK, converted to 16-bit Rec.2020 working space"), _T("CMYK, converted to 8-bit Rec.2020 working space"), b16Bit, NULL) :
+							GetWorkingSpaceSourceText(_T("CMYK (%s), converted to 16-bit Rec.2020 working space"), _T("CMYK (%s), converted to 8-bit Rec.2020 working space"), b16Bit, source.ProfileName);
+					}
 					break;
 				case ICCProfileTransform::COLOR_SOURCE_LAB:
-					sSource = CNLS::GetString(b16Bit ? _T("Lab, converted to 16-bit Rec.2020 working space") : _T("Lab, converted to 8-bit Rec.2020 working space"));
+					sSource = CNLS::GetString(bLinearFloat ? _T("Lab, converted to 32-bit float linear Rec.2020 working space") :
+						b16Bit ? _T("Lab, converted to 16-bit Rec.2020 working space") : _T("Lab, converted to 8-bit Rec.2020 working space"));
 					break;
 				case ICCProfileTransform::COLOR_SOURCE_CAMERA:
 					sSource = CNLS::GetString(b16Bit ? _T("Camera colors, converted to 16-bit Rec.2020 working space") : _T("Camera colors, converted to 8-bit Rec.2020 working space"));
@@ -181,8 +190,12 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		if (pTransform != NULL) {
 			if (pImage->DIBUsesPrecisePixels()) {
 				if (pImage->GetPreciseFormat() == CJPEGImage::PRECISE_LINEAR_FLOAT) {
-					// image profile with lookup tables (or tone curves that cannot be inverted)
+					// CMYK and Lab images, or an image profile with lookup tables (or tone curves that cannot be inverted),
+					// with LinearFloatWorkingSpace=true
 					sDecoding = CNLS::GetString(_T("converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)"));
+				} else if (pImage->GetPreciseFormat() == CJPEGImage::PRECISE_WORKING_SPACE_BGR16) {
+					// image profile with lookup tables (or tone curves that cannot be inverted), LinearFloatWorkingSpace=false
+					sDecoding = CNLS::GetString(_T("converted to 16-bit Rec.2020 working space by Little CMS when loaded, sRGB table (16 bit)"));
 				} else {
 					sDecoding = CNLS::GetString(pImage->HasProfileToneCurve() ? _T("table from the tone curves of the image profile (16 bit)") : _T("sRGB table (16 bit)"));
 				}
@@ -218,6 +231,7 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 	}
 
 	AddLine(sText, _T("PreciseDisplayColors"), sp.PreciseDisplayColors() ? _T("true") : _T("false"));
+	AddLine(sText, _T("LinearFloatWorkingSpace"), sp.LinearFloatWorkingSpace() ? _T("true") : _T("false"));
 
 	// Display profile
 	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();

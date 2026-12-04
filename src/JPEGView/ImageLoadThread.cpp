@@ -265,7 +265,7 @@ static bool ReadCMYK8BitWithWIC(IWICBitmapFrameDecode* pFrame, bool b16Bit, UINT
 
 // Reads a frame of a CMYK image (TIFF) with WIC, as GDI+ only delivers RGB, and converts it with the embedded CMYK profile
 // with lcms2: to the wide gamut working space if the embedded color space is kept (bWideGamut is then set to true, see
-// ICCProfileTransform::CreateWideGamutTransform()), else to sRGB. With the 16 bit copy of the pixels
+// ICCProfileTransform::CreateWideGamutTransform()), else to sRGB. With the high precision copy of the pixels
 // (ICCProfileTransform::KeepPrecisePixels()), 16 bit CMYK is converted with its 16 bit values, else as 8 bit CMYK.
 // Returns NULL if the image is not 8 or 16 bit CMYK without alpha or cannot be read - then GDI+ converts it to sRGB as before.
 static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, const std::vector<unsigned char>& profile, bool& isOutOfMemory, bool& bWideGamut) {
@@ -317,11 +317,11 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		}
 		pDIB = new(std::nothrow) unsigned char[(size_t)Helpers::DoPadding(nWidth * 3, 4) * nHeight];
 		if (pDIB != NULL && b16BitCMYK && bWideGamut && ICCProfileTransform::KeepPrecisePixels() && (double)nWidth * nHeight * 8 <= UINT_MAX) {
-			// 16 bit CMYK with its 16 bit values to the 16 bit copy of the pixels, the 8 bit pixels rounded from it. If this
-			// fails (e.g. out of memory), it is converted as 8 bit CMYK below.
+			// 16 bit CMYK with its 16 bit values to the high precision copy of the pixels, the 8 bit pixels rounded from it.
+			// If this fails (e.g. out of memory), it is converted as 8 bit CMYK below.
 			unsigned char* pCMYK16 = new(std::nothrow) unsigned char[(size_t)nWidth * 8 * nHeight];
 			if (pCMYK16 != NULL && SUCCEEDED(pFrame->CopyPixels(NULL, nWidth * 8, nWidth * 8 * nHeight, pCMYK16))) {
-				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
+				pPixels16 = ICCProfileTransform::DoPreciseWideGamutTransform(profile.data(), (unsigned int)profile.size(),
 					ICCProfileTransform::FORMAT_CMYK_16, pCMYK16, pDIB, nWidth, nHeight, nWidth * 8);
 			}
 			delete[] pCMYK16;
@@ -332,15 +332,15 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		if (pDIB == NULL || (pPixels16 == NULL && pCMYK == NULL)) {
 			isOutOfMemory = true;
 		} else if (pPixels16 != NULL || ReadCMYK8BitWithWIC(pFrame, b16BitCMYK, nWidth, nHeight, pCMYK)) {
-			// 8 bit CMYK: with 16 bit output for the 16 bit copy of the pixels if wanted (ICCProfileTransform::KeepPrecisePixels())
+			// 8 bit CMYK: also the high precision copy of the pixels if wanted (ICCProfileTransform::KeepPrecisePixels())
 			if (pPixels16 == NULL && bWideGamut) {
-				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
+				pPixels16 = ICCProfileTransform::DoPreciseWideGamutTransform(profile.data(), (unsigned int)profile.size(),
 					ICCProfileTransform::FORMAT_CMYK, pCMYK, pDIB, nWidth, nHeight, nWidth * 4);
 			}
 			if (pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pCMYK, pDIB, nWidth, nHeight, nWidth * 4)) {
 				pImage = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 3, 0, IF_TIFF, false, nFrameIndex, nFrameCount, 100);
 				pDIB = NULL; // owned by the image
-				pImage->SetPrecisePixels(pPixels16);
+				pImage->SetPrecisePixels(pPixels16, CJPEGImage::WorkingSpacePreciseFormat());
 				pPixels16 = NULL; // owned by the image
 			}
 		}
@@ -833,8 +833,8 @@ void CImageLoadThread::ProcessRequest(CRequestBase& request) {
 		// The pixels stay as they are: for profiles with other tone curves than the sRGB curve, the image gets lookup tables
 		// built from the profile's curves for resampling in linear light (see CJPEGImage::SetICCProfile())
 		rq.Image->SetICCProfile(profile);
-		// PreciseDisplayColors=true: profiles that cannot be decoded with tone curves are converted to linear light now
-		rq.Image->CreateLinearPixelsIfNeeded();
+		// PreciseDisplayColors=true: profiles that cannot be decoded with tone curves are converted to a working space now
+		rq.Image->CreateWorkingSpacePixelsIfNeeded();
 		ICCProfileTransform::ResetCapturedProfile();
 		rq.Image->SetLoadTickCount(Helpers::GetExactTickCount() - dStartTime); 
 		if (!ProcessImageAfterLoad(&rq)) {
@@ -945,7 +945,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 			bool bProfileHandled = true;
 			void* pTransformCMYK = NULL; // embedded CMYK profile to the wide gamut working space or to sRGB, see below
 			bool bCMYKWideGamut = false;
-			std::vector<unsigned char> profileCMYK; // for the 16 bit copy of the pixels (ICCProfileTransform::KeepPrecisePixels())
+			std::vector<unsigned char> profileCMYK; // for the high precision copy of the pixels (ICCProfileTransform::KeepPrecisePixels())
 			ICCProfileTransform::PixelFormat eFormatCMYK = ICCProfileTransform::FORMAT_CMYK;
 			CString sCMYKProfileName; // for the About dialog (ICCProfileTransform::SetColorSource())
 			if (CSettingsProvider::This().UseImageColorProfiles()) {
@@ -1026,7 +1026,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						ICCProfileTransform::CaptureWideGamutProfile();
 						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CMYK, sCMYKProfileName);
 					}
-					request->Image->SetPrecisePixels(pPixels16);
+					request->Image->SetPrecisePixels(pPixels16, CJPEGImage::WorkingSpacePreciseFormat());
 				} else if (bOutOfMemory) {
 					request->OutOfMemory = true;
 				} else {

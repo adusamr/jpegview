@@ -1043,6 +1043,62 @@ void CBasicProcessing::ConvertBGRA16To8Bit(int nWidth, int nHeight, const void* 
 	});
 }
 
+// Linear values at which the 8 bit value encoded with the sRGB tone curve changes: entry k is the linear value of
+// (k + 0.5) / 255, so a linear value rounds to the number of entries that are not larger than it (see LinearToSRGB8())
+static const float* GetSRGB8Thresholds() {
+	static const std::vector<float> s_thresholds = []() {
+		std::vector<float> thresholds(255);
+		for (int k = 0; k < 255; k++) {
+			double e = (k + 0.5) / 255.0;
+			thresholds[k] = (float)((e <= 0.04045) ? e / 12.92 : pow((e + 0.055) / 1.055, 2.4));
+		}
+		return thresholds;
+	}();
+	return s_thresholds.data();
+}
+
+// Linear value to the nearest 8 bit value of the sRGB tone curve (binary search in the thresholds, clipped, NaN gives 0)
+static inline uint8 LinearToSRGB8(float f, const float* pThresholds) {
+	int k = 0;
+	for (int nStep = 128; nStep > 0; nStep >>= 1) {
+		if (pThresholds[k + nStep - 1] <= f) {
+			k += nStep;
+		}
+	}
+	return (uint8)k;
+}
+
+void CBasicProcessing::ConvertLinearFloatTo8Bit(int nWidth, int nHeight, const void* pLinear, void* pTarget, bool bAlpha) {
+	if (pLinear == NULL || pTarget == NULL) {
+		return;
+	}
+	const float* pThresholds = GetSRGB8Thresholds();
+	const int nSrcChannels = bAlpha ? 4 : 3;
+	const size_t nTgtStride = bAlpha ? (size_t)nWidth * 4 : (size_t)Helpers::DoPadding(nWidth * 3, 4);
+	ProcessLinesParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+		for (int j = nFirstLine; j < nEndLine; j++) {
+			const float* pSrc = (const float*)pLinear + (size_t)j * nWidth * nSrcChannels;
+			uint8* pTgt = (uint8*)pTarget + (size_t)j * nTgtStride;
+			for (int i = 0; i < nWidth; i++) {
+				pTgt[0] = LinearToSRGB8(pSrc[0], pThresholds);
+				pTgt[1] = LinearToSRGB8(pSrc[1], pThresholds);
+				pTgt[2] = LinearToSRGB8(pSrc[2], pThresholds);
+				if (bAlpha) {
+					float a = pSrc[3] * 255.0f + 0.5f;
+					pTgt[3] = (a >= 255.0f) ? 255 : (a > 0.0f) ? (uint8)a : 0; // also NaN -> 0
+					pTgt += 4;
+				} else {
+					pTgt += 3;
+				}
+				pSrc += nSrcChannels;
+			}
+			if (!bAlpha) {
+				memset(pTgt, 0, nTgtStride - (size_t)nWidth * 3); // padding
+			}
+		}
+	});
+}
+
 void CBasicProcessing::MirrorVInplace(int nWidth, int nHeight, int nStride, void* pDIBPixels) {
 	for (int j = 0; j < (nHeight >> 1); j++) {
 		if ((nStride & 3) == 0) {

@@ -19,7 +19,7 @@ public:
 		FORMAT_LabA,
 		FORMAT_CMYK, // 4 bytes C, M, Y, K, 0 = no ink
 		FORMAT_CMYK_INVERTED, // 4 bytes C, M, Y, K, 255 = no ink (Adobe CMYK JPEGs)
-		FORMAT_CMYK_16, // 8 bytes C, M, Y, K with 16 bits each, 0 = no ink (only for DoWideGamutTransform16())
+		FORMAT_CMYK_16, // 8 bytes C, M, Y, K with 16 bits each, 0 = no ink (only for DoPreciseWideGamutTransform())
 	};
 
 	// Create a transform from given ICC Profile to standard sRGB color space.
@@ -66,37 +66,53 @@ public:
 	// The working space has the Rec. 2020 primaries and the sRGB tone curve, it is only used for these images.
 	static bool CaptureWideGamutProfile();
 
-	// True if images converted to the wide gamut working space also keep a 16 bit copy of their pixels for the
+	// True if images converted to the wide gamut working space also keep a high precision copy of their pixels for the
 	// floating point conversion to the display (KeepEmbeddedColorSpace() and PreciseDisplayColors=true, see
 	// CJPEGImage::SetPrecisePixels()): with 8 bit, one level of the wide gamut space is a big step in sRGB.
 	static bool KeepPrecisePixels();
 
+	// True if the high precision copy of the pixels of images converted to a working space (CMYK and Lab images, see
+	// DoPreciseWideGamutTransform(), and images whose profile cannot be decoded with tone curves, see
+	// ConvertToWorkingSpace()) is 32 bit float linear light in the linear working space (LinearFloatWorkingSpace=true,
+	// values outside of 0..1 kept), false if it is 16 bit in the wide gamut working space. Only with KeepPrecisePixels().
+	static bool UseLinearFloatWorkingSpace();
+
 	// Same as DoTransform() with a transform from CreateWideGamutTransform() (format FORMAT_CMYK, FORMAT_CMYK_INVERTED
 	// or FORMAT_Lab, from the same profile; or FORMAT_CMYK_16, 16 bit CMYK with the 16 bit values, for which there is
-	// no 8 bit transform), but converted with 16 bit output: writes the result rounded to 8 bit BGR
-	// (lines padded to 4 bytes) to outputBuffer and returns the 16 bit BGR pixels for CJPEGImage::SetPrecisePixels()
-	// (allocated with new uint8[], lines padded to 4 bytes). Multithreaded. Returns NULL without writing to outputBuffer
-	// if KeepPrecisePixels() is false or the conversion is not possible: then convert with DoTransform() as before.
-	// FORMAT_LabA: returns 16 bit B, G, R, A (8 bytes per pixel, lines not padded, for Helpers::BlendAlphaToBGR48()) and
-	// outputBuffer must be NULL (no 8 bit output: the caller rounds it with CBasicProcessing::ConvertBGRA16To8Bit() for
-	// the 8 bit pixels, then blends both with the background).
-	static void* DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
+	// no 8 bit transform), but every pixel evaluated in floating point (no precalculated table), multithreaded, for the
+	// high precision copy of the pixels. Returns it for CJPEGImage::SetPrecisePixels() (allocated with new uint8[]) in
+	// the format CJPEGImage::WorkingSpacePreciseFormat() gives: with UseLinearFloatWorkingSpace() 32 bit float B, G, R in
+	// the linear working space (12 bytes per pixel), else 16 bit B, G, R in the wide gamut working space (lines padded to
+	// 4 bytes). Writes the 8 bit pixels in the wide gamut working space, rounded from it, to outputBuffer (B, G, R, lines
+	// padded to 4 bytes). Returns NULL without writing to outputBuffer if KeepPrecisePixels() is false or the conversion
+	// is not possible: then convert with DoTransform() as before.
+	// FORMAT_LabA: returns B, G, R, A, lines not padded (float: 16 bytes per pixel, alpha 0..1, for
+	// Helpers::BlendAlphaToLinearFloat(); 16 bit: 8 bytes per pixel, for Helpers::BlendAlphaToBGR48()), and outputBuffer
+	// must be NULL (no 8 bit output: the caller rounds it with CBasicProcessing::ConvertLinearFloatTo8Bit() or
+	// CBasicProcessing::ConvertBGRA16To8Bit() for the 8 bit pixels, then blends both with the background).
+	static void* DoPreciseWideGamutTransform(const void* profile, unsigned int size, PixelFormat format,
 		const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride = 0);
 
 	// Linear working space of the 32 bit float copy of the pixels (CJPEGImage::SetPrecisePixels()): Rec. 2020 primaries,
 	// D65, linear tone curve. Values outside of 0..1 are kept in the float copy, so no colors are clipped.
 	static ICCProfilePtr GetLinearWorkingProfile();
 
-	// True if the pixels of an image with this profile cannot be decoded to linear light with tone curves (profile with
-	// lookup tables, or tone curves that cannot be inverted), so that with KeepPrecisePixels() they are converted to the
-	// linear working space when loaded (see ConvertToLinear()).
-	static bool NeedsLinearConversion(const ICCProfilePtr& profile);
+	// Wide gamut working space of CMYK and Lab images (Rec. 2020 primaries, D65, sRGB tone curve, see
+	// CreateWideGamutTransform()), also of the 16 bit copies made by ConvertToWorkingSpace()
+	static ICCProfilePtr GetWideGamutWorkingProfile();
 
-	// Converts pixels from the profile to the linear working space (GetLinearWorkingProfile()) with lcms2 in floating point,
-	// every pixel evaluated (no precalculated table), multithreaded. pixels: nBytesPerPixel = 3 (BGR), 4 (BGRA) or
-	// 6 (16 bit BGR), lines padded to 4 bytes. Returns 32 bit float B, G, R per pixel (allocated with new uint8[]) for
-	// CJPEGImage::SetPrecisePixels(), NULL if not possible.
-	static void* ConvertToLinear(const ICCProfilePtr& profile, const void* pixels, int width, int height, int nBytesPerPixel);
+	// True if the pixels of an image with this profile cannot be decoded to linear light with tone curves (profile with
+	// lookup tables, or tone curves that cannot be inverted), so that with KeepPrecisePixels() they are converted to a
+	// working space when loaded, for the high precision copy (see ConvertToWorkingSpace()).
+	static bool NeedsWorkingSpaceConversion(const ICCProfilePtr& profile);
+
+	// Converts pixels from the profile with lcms2, every pixel evaluated in floating point (no precalculated table),
+	// multithreaded. bLinearFloat: to the linear working space (GetLinearWorkingProfile()), returns 32 bit float B, G, R
+	// per pixel (CJPEGImage::PRECISE_LINEAR_FLOAT); else to the wide gamut working space (GetWideGamutWorkingProfile()),
+	// returns 16 bit B, G, R per pixel, lines padded to 4 bytes (CJPEGImage::PRECISE_WORKING_SPACE_BGR16).
+	// pixels: nBytesPerPixel = 3 (BGR), 4 (BGRA) or 6 (16 bit BGR), lines padded to 4 bytes. The result is allocated with
+	// new uint8[] for CJPEGImage::SetPrecisePixels(), NULL if not possible.
+	static void* ConvertToWorkingSpace(const ICCProfilePtr& profile, const void* pixels, int width, int height, int nBytesPerPixel, bool bLinearFloat);
 
 	// Creates an RGB ICC profile for the color primaries and transfer characteristics given as CICP code points
 	// (ITU-T H.273, e.g. nclx boxes of HEIF/AVIF images or cICP chunks of PNG images). Returns an empty vector if no
@@ -211,7 +227,8 @@ public:
 	// Takes ownership of the lcms2 transform (float BGR input and output).
 	// bEncodeSRGB: the input of the transform is encoded with the sRGB tone curve, not linear light (see Convert())
 	CDisplayRenderTransform(void* transform, bool bEncodeSRGB) : m_transform(transform), m_bEncodeSRGB(bEncodeSRGB), m_bMatrixShaper(false),
-		m_bSRGBToSRGB(false), m_bLinearWorkingSpace(false), m_eMatrixShaperStatus(MatrixShaperNotPossible), m_fMatrixShaperMaxDifference(-1.0f) {}
+		m_bSRGBToSRGB(false), m_bLinearWorkingSpace(false), m_bWideGamutWorkingSpace(false), m_eMatrixShaperStatus(MatrixShaperNotPossible),
+		m_fMatrixShaperMaxDifference(-1.0f) {}
 	~CDisplayRenderTransform();
 
 	// Number of intervals of the tone curve tables of the matrix/TRC fast path
@@ -250,6 +267,12 @@ public:
 	void SetLinearWorkingSpace() { m_bLinearWorkingSpace = true; }
 	bool IsLinearWorkingSpace() const { return m_bLinearWorkingSpace; }
 
+	// Set when the transform is created: it converts from the wide gamut working space
+	// (ICCProfileTransform::GetWideGamutWorkingProfile()), the color space of CMYK and Lab images and of the 16 bit
+	// copies CJPEGImage::PRECISE_WORKING_SPACE_BGR16
+	void SetWideGamutWorkingSpace() { m_bWideGamutWorkingSpace = true; }
+	bool IsWideGamutWorkingSpace() const { return m_bWideGamutWorkingSpace; }
+
 	// True if the image profile has lookup tables: the resampled values are encoded with the sRGB tone curve again before
 	// the transform (see the constructor)
 	bool IsEncodeSRGB() const { return m_bEncodeSRGB; }
@@ -280,6 +303,7 @@ private:
 	bool m_bMatrixShaper; // fast path set (SetMatrixShaper())
 	bool m_bSRGBToSRGB; // see IsSRGBToSRGB()
 	bool m_bLinearWorkingSpace; // see IsLinearWorkingSpace()
+	bool m_bWideGamutWorkingSpace; // see IsWideGamutWorkingSpace()
 	EMatrixShaperStatus m_eMatrixShaperStatus;
 	float m_fMatrixShaperMaxDifference;
 	float m_matrix[9];

@@ -116,6 +116,10 @@ public:
 	// to 8 bit only once). The image adjustments (contrast, gamma, saturation, color balance, auto correction, local
 	// density correction, landscape mode, unsharp mask) are not available then. Evaluated once, cannot change at runtime.
 	bool PreciseDisplayColors() { return m_bPreciseDisplayColors; }
+	// With PreciseDisplayColors=true: the high precision copy of the pixels of images converted to a working space (CMYK,
+	// Lab, image profiles with lookup tables) is 32 bit float linear light instead of 16 bit (see
+	// ICCProfileTransform::UseLinearFloatWorkingSpace()). Evaluated once, cannot change at runtime.
+	bool LinearFloatWorkingSpace() { return m_bLinearFloatWorkingSpace; }
 	LPCTSTR ACCExclude() { return m_sACCExclude; }
 	LPCTSTR ACCInclude() { return m_sACCInclude; }
 	LPCTSTR LDCExclude() { return m_sLDCExclude; }
@@ -306,6 +310,7 @@ private:
 	bool m_bUseDisplayColorProfile;
 	CString m_sDisplayColorProfilePath;
 	bool m_bPreciseDisplayColors;
+	bool m_bLinearFloatWorkingSpace;
 	CString m_sACCExclude;
 	CString m_sACCInclude;
 	CString m_sLDCExclude;

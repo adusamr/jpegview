@@ -139,7 +139,7 @@ void * TurboJpeg::ReadImageCMYK(int &width,
 				delete[] pPixelData;
 				pPixelData = NULL;
 			} else {
-				void* pPixels16 = (profile16 == NULL || ppPixels16 == NULL) ? NULL : ICCProfileTransform::DoWideGamutTransform16(profile16,
+				void* pPixels16 = (profile16 == NULL || ppPixels16 == NULL) ? NULL : ICCProfileTransform::DoPreciseWideGamutTransform(profile16,
 					profileSize16, (ICCProfileTransform::PixelFormat)format16, pCMYK, pPixelData, width, height, width * 4);
 				if (pPixels16 != NULL) {
 					*ppPixels16 = pPixels16; // pPixelData is filled too

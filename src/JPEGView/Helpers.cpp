@@ -1261,6 +1261,61 @@ bool StillEnoughFree() {
 		return pBGR48;
 	}
 
+	// sRGB tone curve for BlendAlphaToLinearFloat(), extended to values outside of 0..1 by symmetry
+	static float EncodeSRGB(float f) {
+		float a = fabsf(f);
+		float e = (a <= 0.0031308f) ? a * 12.92f : 1.055f * powf(a, 1.0f / 2.4f) - 0.055f;
+		return (f < 0.0f) ? -e : e;
+	}
+
+	static float DecodeSRGB(float f) {
+		float a = fabsf(f);
+		float d = (a <= 0.04045f) ? a / 12.92f : powf((a + 0.055f) / 1.055f, 2.4f);
+		return (f < 0.0f) ? -d : d;
+	}
+
+	void* BlendAlphaToLinearFloat(void* pBGRAF, int nWidth, int nHeight, Helpers::ETransparencyMode nTransparencyMode)
+	{
+		if (pBGRAF == NULL) {
+			return NULL;
+		}
+		const size_t nStride = (size_t)nWidth * 12;
+		uint8* pBGRF = new(std::nothrow) uint8[nStride * nHeight];
+		if (pBGRF != NULL) {
+			// the same background as BlendAlpha()
+			COLORREF nTransparency = CSettingsProvider::This().ColorTransparency();
+			if (nTransparencyMode == Helpers::TP_BLEND_INVERSE) {
+				nTransparency = ~(nTransparency & 0xffffff);
+			}
+			const bool bCheckerboard = nTransparencyMode == Helpers::TP_CHECKERBOARD;
+			const float* pSource = (const float*)pBGRAF;
+			CBasicProcessing::ProcessInParallel(nWidth, nHeight, [=](int nFirstLine, int nEndLine) {
+				for (int y = nFirstLine; y < nEndLine; y++) {
+					const float* s = pSource + (size_t)y * nWidth * 4;
+					float* d = (float*)(pBGRF + (size_t)y * nStride);
+					for (int x = 0; x < nWidth; x++, s += 4, d += 3) {
+						const float a = s[3];
+						if (a >= 1.0f) {
+							d[0] = s[0]; d[1] = s[1]; d[2] = s[2];
+							continue;
+						}
+						COLORREF background = nTransparency;
+						if (bCheckerboard) {
+							// white and light gray, as AlphaBlendBackground()
+							background = (((x & 0x10) && ((y & 0x10) == 0)) || ((y & 0x10) && ((x & 0x10) == 0))) ? 0x00ffffff : 0x00c0c0c0;
+						}
+						const float na = 1.0f - a;
+						d[0] = DecodeSRGB(EncodeSRGB(s[0]) * a + GetBValue(background) * (1.0f / 255.0f) * na);
+						d[1] = DecodeSRGB(EncodeSRGB(s[1]) * a + GetGValue(background) * (1.0f / 255.0f) * na);
+						d[2] = DecodeSRGB(EncodeSRGB(s[2]) * a + GetRValue(background) * (1.0f / 255.0f) * na);
+					}
+				}
+			});
+		}
+		delete[] static_cast<uint8*>(pBGRAF);
+		return pBGRF;
+	}
+
 	// Funktionszeiger-Typ für wine_get_version definieren
 	typedef const char* (__cdecl* pwine_get_version)(void);
 

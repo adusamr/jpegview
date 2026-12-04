@@ -90,6 +90,13 @@ public:
 	// preallocated pTarget (4 bytes per pixel). Multithreaded.
 	static void ConvertBGRA16To8Bit(int nWidth, int nHeight, const void* pBGRA16, void* pTarget);
 
+	// Encodes 32 bit float linear light in the linear working space (ICCProfileTransform::GetLinearWorkingProfile()) with
+	// the sRGB tone curve and rounds it to 8 bit: the 8 bit pixels in the wide gamut working space, which has the same
+	// primaries. Values outside of 0..1 are clipped. bAlpha false: B, G, R (12 bytes per pixel) to 8 bit B, G, R (lines
+	// padded to 4 bytes); true: B, G, R, A (16 bytes per pixel, alpha 0..1) to 8 bit B, G, R, A (4 bytes per pixel, lines
+	// not padded). The source lines are not padded. Written to the preallocated pTarget. Multithreaded.
+	static void ConvertLinearFloatTo8Bit(int nWidth, int nHeight, const void* pLinear, void* pTarget, bool bAlpha);
+
 	// Calls processLines(nFirstLine, nEndLine) for ranges covering the lines 0 to nHeight - 1, in parallel on the
 	// processing thread pool (nWidth: line length in pixels, used to decide if threads are worth it)
 	static void ProcessInParallel(int nWidth, int nHeight, const std::function<void(int, int)>& processLines);

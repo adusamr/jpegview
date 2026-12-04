@@ -117,8 +117,11 @@ CMYK, converted to 16-bit Rec.2020 working space
 CMYK, converted to 8-bit Rec.2020 working space	
 CMYK (%s), converted to 16-bit Rec.2020 working space	
 CMYK (%s), converted to 8-bit Rec.2020 working space	
+CMYK, converted to 32-bit float linear Rec.2020 working space	
+CMYK (%s), converted to 32-bit float linear Rec.2020 working space	
 Lab, converted to 16-bit Rec.2020 working space	
 Lab, converted to 8-bit Rec.2020 working space	
+Lab, converted to 32-bit float linear Rec.2020 working space	
 Camera colors, converted to 16-bit Rec.2020 working space	
 Camera colors, converted to 8-bit Rec.2020 working space	
 ICC profile of the original, converted to 16-bit Rec.2020 working space	
@@ -143,6 +146,7 @@ Image profile name
 sRGB table (16 bit)	
 table from the tone curves of the image profile (16 bit)	
 converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)	
+converted to 16-bit Rec.2020 working space by Little CMS when loaded, sRGB table (16 bit)	
 sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)	
 table from the tone curves of the image profile	
 sRGB table (8 bit)	
@@ -156,6 +160,7 @@ resampled with high quality
 not resampled with high quality (e.g. resampling off, rotation, perspective correction, zoom animation)	
 Current view	
 PreciseDisplayColors	
+LinearFloatWorkingSpace	
 none (lcms2.dll not found), colors not converted	
 matrix/TRC	
 none (DisplayColorProfile=false), treated as sRGB	

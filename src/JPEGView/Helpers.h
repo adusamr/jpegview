@@ -126,6 +126,14 @@ namespace Helpers {
 	// CJPEGImage::SetPrecisePixels(). Deletes pBGRA16. Returns NULL if pBGRA16 is NULL or out of memory.
 	void* BlendAlphaToBGR48(void* pBGRA16, int nWidth, int nHeight, Helpers::ETransparencyMode TransparencyMode);
 
+	// 32 bit float B, G, R, A pixels (16 bytes per pixel, linear light in the linear working space, alpha 0..1, lines not
+	// padded, allocated with new uint8[], see ICCProfileTransform::DoPreciseWideGamutTransform()): blended with the
+	// background like BlendAlpha() blends the 8 bit pixels, which are encoded with the sRGB tone curve, so blended in that
+	// encoding too. Returned as 32 bit float B, G, R pixels (12 bytes per pixel) for CJPEGImage::SetPrecisePixels().
+	// Opaque pixels are copied unchanged (values outside of 0..1 kept). Deletes pBGRAF. Returns NULL if pBGRAF is NULL or
+	// out of memory.
+	void* BlendAlphaToLinearFloat(void* pBGRAF, int nWidth, int nHeight, Helpers::ETransparencyMode TransparencyMode);
+
 	// pixel is ARGB, backgroundColor is BGR. Returns ARGB
 	// [GF] Note: PsdReader::ReadImage() still calls this directly for "blending the K channel in CMYK images".
 	//		Anything else is going through BlendAlpha().

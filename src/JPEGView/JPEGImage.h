@@ -213,9 +213,15 @@ public:
 		// (CHANNELS_BGR16, decoded with the 16 bit tables of the tone curves, see SetICCProfile())
 		PRECISE_BGR16,
 		// 32 bit float B, G, R (12 bytes per pixel), linear light in ICCProfileTransform::GetLinearWorkingProfile(),
-		// values outside of 0..1 kept (CHANNELS_BGRF32). For images whose profile cannot be decoded with tone curves
-		// (see CreateLinearPixelsIfNeeded()).
-		PRECISE_LINEAR_FLOAT
+		// values outside of 0..1 kept (CHANNELS_BGRF32). With LinearFloatWorkingSpace=true for CMYK and Lab images (see
+		// WorkingSpacePreciseFormat()) and images whose profile cannot be decoded with tone curves (see
+		// CreateWorkingSpacePixelsIfNeeded()).
+		PRECISE_LINEAR_FLOAT,
+		// 16 bit B, G, R (6 bytes per pixel) in the wide gamut working space, not in the color space of the image profile
+		// (ICCProfileTransform::GetWideGamutWorkingProfile(), CHANNELS_BGR16 decoded with the 16 bit sRGB table). With
+		// LinearFloatWorkingSpace=false for images whose profile cannot be decoded with tone curves (see
+		// CreateWorkingSpacePixelsIfNeeded()).
+		PRECISE_WORKING_SPACE_BGR16
 	};
 	// Gives the image a high precision copy of its pixels (takes ownership, allocated with new uint8[], lines padded to
 	// 4 bytes, alpha blended with the background like the 8 bit pixels), see EPreciseFormat. Only with
@@ -228,11 +234,18 @@ public:
 	bool HasPrecisePixels() const { return m_pOrigPixels16 != NULL; }
 	// Format of the high precision copy, if there is one (see HasPrecisePixels())
 	EPreciseFormat GetPreciseFormat() const { return m_ePreciseFormat; }
+	// Format of the high precision copy of images converted to the wide gamut working space when loaded (CMYK and Lab
+	// images, see ICCProfileTransform::DoPreciseWideGamutTransform()): PRECISE_LINEAR_FLOAT with
+	// LinearFloatWorkingSpace=true, else PRECISE_BGR16 (the image profile of these images is the wide gamut working space)
+	static EPreciseFormat WorkingSpacePreciseFormat() {
+		return ICCProfileTransform::UseLinearFloatWorkingSpace() ? PRECISE_LINEAR_FLOAT : PRECISE_BGR16;
+	}
 	// For images whose profile cannot be decoded with tone curves (lookup tables, see
-	// ICCProfileTransform::NeedsLinearConversion()): converts the pixels to linear light with lcms2 in floating point and
-	// keeps them as PRECISE_LINEAR_FLOAT copy, made from the 16 bit copy if there is one, else from the 8 bit pixels.
-	// Called by the image loader after SetICCProfile(). Does nothing for other images.
-	void CreateLinearPixelsIfNeeded();
+	// ICCProfileTransform::NeedsWorkingSpaceConversion()): converts the pixels with lcms2 in floating point to a working
+	// space and keeps them as high precision copy, made from the 16 bit copy if there is one, else from the 8 bit pixels:
+	// PRECISE_LINEAR_FLOAT with LinearFloatWorkingSpace=true, else PRECISE_WORKING_SPACE_BGR16. The 8 bit pixels stay in
+	// the color space of the image profile. Called by the image loader after SetICCProfile(). Does nothing for other images.
+	void CreateWorkingSpacePixelsIfNeeded();
 
 	// returns the number of channels in the OriginalPixels (3 or 4, corresponding to 24 bpp and 32 bpp)
 	int OriginalChannels() const { return m_nOriginalChannels; }

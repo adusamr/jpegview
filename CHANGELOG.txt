@@ -45,6 +45,22 @@ Changes:
   space clips), before all pixels were off, by up to 52 levels; zoomed views are smooth. With PreciseDisplayColors=false
   at most 6 (ramps) or 13 levels (colors) off from the best result from 8 bit CMYK, before up to 50 or 66. 8-bit
   CMYK TIFFs are unchanged.
+- New INI setting LinearFloatWorkingSpace (default true), only used with PreciseDisplayColors=true: CMYK images (JPEG,
+  TIFF, PSD), Lab images (PSD) and images whose profile has lookup tables are converted by Little CMS in float to
+  32-bit float linear Rec.2020 when loaded, colors outside of Rec.2020 included (12 bytes per pixel). The 8 bit pixels
+  (other views, saving, copying) are encoded from these float values with the sRGB tone curve, rounded once, and
+  transparent images are blended with the background in float. With LinearFloatWorkingSpace=false CMYK and Lab images
+  get the 16-bit Rec.2020 working space with the sRGB tone curve as before (6 bytes per pixel), and images with a
+  lookup table profile now get it too (before they always got the float copy). Tested, display treated as sRGB, 100%
+  view against Little CMS in float: 16-bit CMYK TIFF at most 1 level off on 0.05% of the ramp pixels, the random
+  colors exact (16 bit: up to 9 levels off on 3.3% of them, very dark colors below zero in Rec.2020); Lab PSD with
+  gradients at most 1 level off on 0.01% of the pixels (16 bit: up to 130 levels off on 57%, Lab colors outside of
+  Rec.2020 are clipped); Lab PSD with transparency at most 1 level off; PNGs with a lookup table profile with
+  LinearFloatWorkingSpace=false at most 1 level off on 0.2 to 0.5% of the pixels. Zoomed views are smooth with both.
+  CMYK JPEGs with an Adobe marker and CMYK PSDs (inverted CMYK) are inverted in pieces of 1024 pixels for the float
+  conversion, as Little CMS has no float conversion from inverted 8 bit CMYK. The About dialog shows the working space
+  and the setting. Lossy JPEG XL images with an original profile are still decoded to the 16-bit working space by
+  libjxl, and RAW images keep 16 bits.
 
 [26.12.0] 2026-12-01
 New features:

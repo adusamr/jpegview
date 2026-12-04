@@ -351,6 +351,12 @@ DisplayColorProfile=true
 ; false: Disables this feature. All image adjustment features become available.
 PreciseDisplayColors=true
 
+; Only used with PreciseDisplayColors=true. CMYK images (JPEG, TIFF, PSD), Lab images (PSD) and images whose embedded profile is LUT based
+; are converted when loaded, and a precise copy of their pixels is kept for the conversion to the display.
+; true (default): The precise copy is 32-bit float linear Rec.2020. Colors outside of Rec.2020 are kept instead of clipped. It takes 12 bytes per pixel.
+; false: The precise copy is 16-bit Rec.2020 with the sRGB tone curve. It takes 6 bytes per pixel.
+LinearFloatWorkingSpace=true
+
 ; -----------------------------------------------
 ; - TRANSPARENCY OPTIONS
 ; -----------------------------------------------

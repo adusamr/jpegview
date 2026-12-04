@@ -614,6 +614,8 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 	bool bPrecisePixels = UsesPrecisePixels(pDisplayTransform);
 	const void* pDisplaySourcePixels = bPrecisePixels ? m_pOrigPixels16 : m_pOrigPixels;
 	int nDisplaySourceChannels = bPrecisePixels ? PreciseBytesPerPixel() : m_nOriginalChannels;
+	// The 16 bit copy in the wide gamut working space is decoded with the sRGB tone curve, not with the image profile's curves
+	const CToneCurveLUT* pDisplayToneCurves = (bPrecisePixels && m_ePreciseFormat == PRECISE_WORKING_SPACE_BGR16) ? NULL : m_pToneCurveLUT.get();
 
 	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) &&
 		!(eResizeType == NoResize) && (filter>0)) {
@@ -634,10 +636,10 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		if (SupportsSIMD(cpu)) {
 			if (eResizeType == UpSample) {
 				return CBasicProcessing::SampleUp_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					CSize(m_nOrigWidth, m_nOrigHeight), pDisplaySourcePixels, nDisplaySourceChannels, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
+					CSize(m_nOrigWidth, m_nOrigHeight), pDisplaySourcePixels, nDisplaySourceChannels, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
 			} else {
 				return CBasicProcessing::SampleDown_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, m_pToneCurveLUT.get());
+					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
 			}
 		} else {
 			if (eResizeType == UpSample) {
@@ -656,7 +658,7 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 		} else if (pDisplayTransform != NULL && eResizeType == NoResize) {
 			// 1:1 with PreciseDisplayColors=true: copied and converted to the display like the output of the resampler
 			return CBasicProcessing::CopyToDisplay(targetOffset, clippingSize, CSize(m_nOrigWidth, m_nOrigHeight),
-				pDisplaySourcePixels, nDisplaySourceChannels, pDisplayTransform, m_pToneCurveLUT.get());
+				pDisplaySourcePixels, nDisplaySourceChannels, pDisplayTransform, pDisplayToneCurves);
 		} else {
 			return CBasicProcessing::PointSample(fullTargetSize, targetOffset, clippingSize, 
 				CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels);
@@ -919,10 +921,12 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 		return DisplayRenderTransformPtr();
 	}
 	DisplayRenderTransformPtr pTransform;
-	if (m_pOrigPixels16 != NULL && m_ePreciseFormat == PRECISE_LINEAR_FLOAT) {
-		// The float copy is linear light in the linear working space. If this transform cannot be created, the 8 bit
-		// pixels are converted from the image profile as before (see UsesPrecisePixels()).
-		pTransform = CDisplayColorProfile::GetRenderTransform(ICCProfileTransform::GetLinearWorkingProfile());
+	if (m_pOrigPixels16 != NULL && m_ePreciseFormat != PRECISE_BGR16) {
+		// The float copy is linear light in the linear working space, the 16 bit working space copy is in the wide gamut
+		// working space. If this transform cannot be created, the 8 bit pixels are converted from the image profile as
+		// before (see UsesPrecisePixels()).
+		pTransform = CDisplayColorProfile::GetRenderTransform((m_ePreciseFormat == PRECISE_LINEAR_FLOAT) ?
+			ICCProfileTransform::GetLinearWorkingProfile() : ICCProfileTransform::GetWideGamutWorkingProfile());
 	}
 	if (pTransform == NULL) {
 		pTransform = CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
@@ -1434,16 +1438,17 @@ void CJPEGImage::SetPrecisePixels(void* pPixels, EPreciseFormat eFormat) {
 	m_ePreciseFormat = eFormat;
 }
 
-void CJPEGImage::CreateLinearPixelsIfNeeded() {
-	if (m_bIsThumbnailImage || m_pOrigPixels == NULL || (m_pOrigPixels16 != NULL && m_ePreciseFormat == PRECISE_LINEAR_FLOAT) ||
-		!ICCProfileTransform::NeedsLinearConversion(m_pICCProfile)) {
+void CJPEGImage::CreateWorkingSpacePixelsIfNeeded() {
+	if (m_bIsThumbnailImage || m_pOrigPixels == NULL || (m_pOrigPixels16 != NULL && m_ePreciseFormat != PRECISE_BGR16) ||
+		!ICCProfileTransform::NeedsWorkingSpaceConversion(m_pICCProfile)) {
 		return;
 	}
-	void* pLinear = (m_pOrigPixels16 != NULL)
-		? ICCProfileTransform::ConvertToLinear(m_pICCProfile, m_pOrigPixels16, m_nOrigWidth, m_nOrigHeight, CHANNELS_BGR16)
-		: ICCProfileTransform::ConvertToLinear(m_pICCProfile, m_pOrigPixels, m_nOrigWidth, m_nOrigHeight, m_nOriginalChannels);
-	if (pLinear != NULL) {
-		SetPrecisePixels(pLinear, PRECISE_LINEAR_FLOAT);
+	const bool bLinearFloat = ICCProfileTransform::UseLinearFloatWorkingSpace();
+	void* pPrecise = (m_pOrigPixels16 != NULL)
+		? ICCProfileTransform::ConvertToWorkingSpace(m_pICCProfile, m_pOrigPixels16, m_nOrigWidth, m_nOrigHeight, CHANNELS_BGR16, bLinearFloat)
+		: ICCProfileTransform::ConvertToWorkingSpace(m_pICCProfile, m_pOrigPixels, m_nOrigWidth, m_nOrigHeight, m_nOriginalChannels, bLinearFloat);
+	if (pPrecise != NULL) {
+		SetPrecisePixels(pPrecise, bLinearFloat ? PRECISE_LINEAR_FLOAT : PRECISE_WORKING_SPACE_BGR16);
 	}
 	// else: the 16 bit copy, if any, is kept but not used (the 8 bit pixels are converted with the image profile)
 }
@@ -1454,6 +1459,9 @@ bool CJPEGImage::UsesPrecisePixels(const CDisplayRenderTransform* pTransform) co
 	}
 	if (m_ePreciseFormat == PRECISE_LINEAR_FLOAT) {
 		return pTransform->IsLinearWorkingSpace();
+	}
+	if (m_ePreciseFormat == PRECISE_WORKING_SPACE_BGR16) {
+		return pTransform->IsWideGamutWorkingSpace(); // decoded with the 16 bit sRGB table (see Resample())
 	}
 	// 16 bit copy: decoded to linear light with the 16 bit tables of the tone curves of the image profile, so not if the
 	// transform expects sRGB encoded values (profile with lookup tables) or the tables are missing

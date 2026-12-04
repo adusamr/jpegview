@@ -126,8 +126,8 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 	unsigned int nICCProfileSize = 0;
 	void* transform = NULL;
 	bool bWideGamutTransform = false; // transform to the wide gamut working space, see ICCProfileTransform::CreateWideGamutTransform()
-	void* pPixels16 = NULL; // 16 bit copy of the pixels, see ICCProfileTransform::KeepPrecisePixels()
-	void* pBGRA16 = NULL; // Lab with alpha: 16 bit B, G, R, A, blended to the 16 bit copy (Helpers::BlendAlphaToBGR48())
+	void* pPixels16 = NULL; // high precision copy of the pixels, see ICCProfileTransform::KeepPrecisePixels()
+	void* pBGRA16 = NULL; // Lab with alpha: B, G, R, A (16 bit or float), blended to the high precision copy below
 	CJPEGImage* Image = NULL;
 	try {
 		long long nFileSize = Helpers::GetFileSize(hFile);
@@ -440,7 +440,7 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			const unsigned char* pSource = (const unsigned char*)pPixelData;
 			if (bCMYKTransform) {
 				if (bWideGamutTransform) {
-					pPixels16 = ICCProfileTransform::DoWideGamutTransform16(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED,
+					pPixels16 = ICCProfileTransform::DoPreciseWideGamutTransform(pICCProfile, nICCProfileSize, ICCProfileTransform::FORMAT_CMYK_INVERTED,
 						pSource, pBGR, nWidth, nHeight, nRowSize);
 				}
 				bTransformed = pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pSource, pBGR, nWidth, nHeight, nRowSize);
@@ -474,15 +474,18 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			nRowSize = nRowSizeBGR;
 		} else {
 			if (bWideGamutTransform && nColorMode == MODE_Lab && nChannels == 3) {
-				// in place, the 16 bit pixels are complete before the 8 bit pixels are written
-				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_Lab,
+				// in place, the high precision copy is complete before the 8 bit pixels are written
+				pPixels16 = ICCProfileTransform::DoPreciseWideGamutTransform(NULL, 0, ICCProfileTransform::FORMAT_Lab,
 					pPixelData, pPixelData, nWidth, nHeight, nRowSize);
 			} else if (bWideGamutTransform && nColorMode == MODE_Lab && nChannels == 4) {
-				// 16 bit B, G, R, A, and the 8 bit pixels rounded from it, like for the other images in the working space
-				// (rows of nWidth * 4 bytes in both). Both are blended with the background below.
-				pBGRA16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_LabA,
+				// B, G, R, A (16 bit, or float linear with LinearFloatWorkingSpace=true), and the 8 bit pixels rounded from
+				// it, like for the other images in the working space (8 bit rows of nWidth * 4 bytes). Both are blended with
+				// the background below.
+				pBGRA16 = ICCProfileTransform::DoPreciseWideGamutTransform(NULL, 0, ICCProfileTransform::FORMAT_LabA,
 					pPixelData, NULL, nWidth, nHeight, nRowSize);
-				if (pBGRA16 != NULL) {
+				if (pBGRA16 != NULL && ICCProfileTransform::UseLinearFloatWorkingSpace()) {
+					CBasicProcessing::ConvertLinearFloatTo8Bit(nWidth, nHeight, pBGRA16, pPixelData, true);
+				} else if (pBGRA16 != NULL) {
 					CBasicProcessing::ConvertBGRA16To8Bit(nWidth, nHeight, pBGRA16, pPixelData);
 				}
 			}
@@ -512,10 +515,12 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 			}
 		}
 		if (pBGRA16 != NULL && bTransformed) {
-			pPixels16 = Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, nTransparencyMode);
-			pBGRA16 = NULL; // deleted by BlendAlphaToBGR48()
+			pPixels16 = ICCProfileTransform::UseLinearFloatWorkingSpace() ?
+				Helpers::BlendAlphaToLinearFloat(pBGRA16, nWidth, nHeight, nTransparencyMode) :
+				Helpers::BlendAlphaToBGR48(pBGRA16, nWidth, nHeight, nTransparencyMode);
+			pBGRA16 = NULL; // deleted by BlendAlphaToLinearFloat() or BlendAlphaToBGR48()
 		}
-		Image->SetPrecisePixels(pPixels16);
+		Image->SetPrecisePixels(pPixels16, CJPEGImage::WorkingSpacePreciseFormat());
 		pPixels16 = NULL; // owned by the image
 	} catch (...) {
 		delete Image;
