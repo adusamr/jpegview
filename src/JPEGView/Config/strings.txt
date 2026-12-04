@@ -104,8 +104,75 @@ Creation date/time
 Crop image	
 Crop the image and apply transformation? Cropping cannot be undone!	
 Ctrl + Left mouse	
-Current image	
-16 bits per channel	
+Camera RAW	
+JPEG preview of a camera RAW file	
+Windows Imaging Component (WIC)	
+Clipboard	
+unknown	
+%s in %s	
+Image format	
+not used (ImageColorProfile=false), treated as sRGB	
+not used (lcms2.dll not found), treated as sRGB	
+CMYK, converted to 16-bit Rec.2020 working space	
+CMYK, converted to 8-bit Rec.2020 working space	
+CMYK (%s), converted to 16-bit Rec.2020 working space	
+CMYK (%s), converted to 8-bit Rec.2020 working space	
+Lab, converted to 16-bit Rec.2020 working space	
+Lab, converted to 8-bit Rec.2020 working space	
+Camera colors, converted to 16-bit Rec.2020 working space	
+Camera colors, converted to 8-bit Rec.2020 working space	
+ICC profile of the original, converted to 16-bit Rec.2020 working space	
+ICC profile of the original, converted to 8-bit Rec.2020 working space	
+ICC profile of the original (%s), converted to 16-bit Rec.2020 working space	
+ICC profile of the original (%s), converted to 8-bit Rec.2020 working space	
+nclx color information (HEIF/AVIF)	
+cICP chunk (PNG)	
+gAMA and cHRM chunks (PNG)	
+Adobe RGB marked in EXIF data	
+converted to sRGB when loaded (GDI+ color management)	
+embedded ICC profile	
+embedded sRGB profile, treated as sRGB	
+HDR transfer function (PQ or HLG) not supported, treated as sRGB	
+none, treated as sRGB	
+Image color source	
+matrix/TRC, sRGB tone curve	
+matrix/TRC, other tone curve	
+lookup tables	
+Image profile model	
+Image profile name	
+sRGB table (16 bit)	
+sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)	
+table from the tone curves of the image profile	
+sRGB table (8 bit)	
+none, converted in 8 bit when painted	
+none, the pixels are shown as stored	
+Image tone curve decoding	
+100%, converted to the display	
+100%, shown as stored	
+resampled with high quality, converted to the display	
+resampled with high quality	
+not resampled with high quality (e.g. resampling off, rotation, perspective correction, zoom animation)	
+Current view	
+PreciseDisplayColors	
+none (lcms2.dll not found), colors not converted	
+matrix/TRC	
+none (DisplayColorProfile=false), treated as sRGB	
+none, Windows manages the colors (HDR or "Automatically manage color for apps"), treated as sRGB	
+none, the profile file cannot be used (%s), treated as sRGB	
+none (no profile or the sRGB profile assigned in Windows), treated as sRGB	
+Display profile type	
+Display profile source	
+Windows color management	
+INI file (DisplayColorProfile=path:)	
+Display profile name	
+fast path (max diff %s <= %s)	
+Little CMS, float (fast path max diff %s > %s)	
+Little CMS, float (the image profile has lookup tables)	
+Little CMS, float (the display profile has lookup tables)	
+Little CMS, float (no fast path: a matrix or tone curve cannot be inverted)	
+Little CMS, 8 bit, when painted	
+none	
+Display conversion	
 Cyan-Red	
 Darken Highlights	
 Date	
@@ -117,20 +184,8 @@ Delete
 Delete current file on disk permanently	
 Delete image file	
 Descending	
-Display colors: not converted (lcms2.dll not found)	
-Display conversion: fast path, max. difference to Little CMS %s (limit %s)	
-Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false	
 Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. resampling off, rotation)
-Display conversion: Little CMS (floating point), no fast path for these profiles	
-Display conversion: Little CMS (floating point), the display profile has lookup tables	
-Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)	
-Display conversion: Little CMS (floating point), the image profile has lookup tables	
-Display conversion: none	
 Display image (EXIF) information	
-Display profile: %s	
-Display profile: none, the display is treated as sRGB	
-Display profile: none (DisplayColorProfile=false), the display is treated as sRGB	
-Display profile: none, Windows color manages this display (HDR or automatic color management), it is treated as sRGB	
 Do you really want to delete the current image file on disk?	
 Do you really want to permanently delete the file %filename%?	
 Do you really want to permanently delete this file?	

@@ -663,15 +663,19 @@ void CImageLoadThread::ProcessRequest(CRequestBase& request) {
 	if (rq.Image != NULL) {
 		// Attach the embedded profile if the pixels were kept in its color space (see ICCProfileTransform::KeepEmbeddedColorSpace())
 		ICCProfilePtr profile = ICCProfileTransform::GetCapturedProfile();
+		ICCProfileTransform::CColorSource colorSource = ICCProfileTransform::GetColorSource();
 		if (rq.Image->IsAnimation()) {
 			// decoders of animations read the profile only when decoding the first frame
 			if (profile != NULL) {
 				m_animationProfile = profile;
+				m_animationColorSource = colorSource;
 				m_sAnimationProfileFile = rq.FileName;
 			} else if (rq.FileName == m_sAnimationProfileFile) {
 				profile = m_animationProfile;
+				colorSource = m_animationColorSource;
 			}
 		}
+		rq.Image->SetColorSource(colorSource);
 		// The pixels stay as they are: for profiles with other tone curves than the sRGB curve, the image gets lookup tables
 		// built from the profile's curves for resampling in linear light (see CJPEGImage::SetICCProfile())
 		rq.Image->SetICCProfile(profile);
@@ -787,6 +791,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 			bool bCMYKWideGamut = false;
 			std::vector<unsigned char> profileCMYK; // for the 16 bit copy of the pixels (ICCProfileTransform::KeepPrecisePixels())
 			ICCProfileTransform::PixelFormat eFormatCMYK = ICCProfileTransform::FORMAT_CMYK;
+			CString sCMYKProfileName; // for the About dialog (ICCProfileTransform::SetColorSource())
 			if (CSettingsProvider::This().UseImageColorProfiles()) {
 				std::vector<unsigned char> iccProfile = GetJPEGICCProfile(pBuffer, nFileSize);
 				unsigned int nProfileSize = (unsigned int)iccProfile.size();
@@ -802,6 +807,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						if (bKeepColorSpace) {
 							pTransformCMYK = ICCProfileTransform::CreateWideGamutTransform(iccProfile.data(), nProfileSize, eFormat);
 							bCMYKWideGamut = pTransformCMYK != NULL;
+							if (bCMYKWideGamut) {
+								sCMYKProfileName = ICCProfileTransform::GetProfileName(iccProfile.data(), nProfileSize);
+							}
 							if (bCMYKWideGamut && ICCProfileTransform::KeepPrecisePixels()) {
 								profileCMYK = iccProfile;
 								eFormatCMYK = eFormat;
@@ -829,6 +837,9 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 				IStream* pStream = NULL;
 				if (::CreateStreamOnHGlobal(hFileBuffer, FALSE, &pStream) == S_OK) {
 					Gdiplus::Bitmap* pBitmap = Gdiplus::Bitmap::FromStream(pStream, bUseGDIPlusICM);
+					if (bUseGDIPlusICM) {
+						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GDIPLUS);
+					}
 					bool isOutOfMemory, isAnimatedGIF;
 					request->Image = ConvertGDIPlusBitmapToJPEGImage(pBitmap, 0, Helpers::FindEXIFBlock(pBuffer, nFileSize),
 						Helpers::CalculateJPEGFileHash(pBuffer, nFileSize), isOutOfMemory, isAnimatedGIF, request->ProcessParams.TransparencyMode);
@@ -857,6 +868,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 					request->Image->SetJPEGChromoSampling(eChromoSubSampling);
 					if (bCMYKWideGamut) {
 						ICCProfileTransform::CaptureWideGamutProfile();
+						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CMYK, sCMYKProfileName);
 					}
 					request->Image->SetPrecisePixels(pPixels16);
 				} else if (bOutOfMemory) {
@@ -1409,6 +1421,7 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 					request->Image = pImage;
 					if (bWideGamut) {
 						ICCProfileTransform::CaptureWideGamutProfile();
+						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CMYK, ICCProfileTransform::GetProfileName(profile.data(), (unsigned int)profile.size()));
 					}
 					return;
 				}
@@ -1418,6 +1431,7 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 				// Let GDI+ convert images with other profiles to sRGB as before (gray profiles are handled as RGB profiles).
 				delete pBitmap;
 				m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, TRUE);
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GDIPLUS);
 			}
 		}
 		m_sLastFileName = sFileName;
@@ -1464,6 +1478,7 @@ void CImageLoadThread::ProcessReadWICRequest(CRequest* request) {
 			if (pProfile != NULL) {
 				transform = ICCProfileTransform::CreateTransform(pProfile, nProfileSize, ICCProfileTransform::FORMAT_BGRA);
 			} else if (nExifColorSpace == 2) {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_EXIF_ADOBE_RGB);
 				ICCProfilePtr adobeRGB = ICCProfileTransform::GetAdobeRGBProfile();
 				if (adobeRGB != NULL) {
 					transform = ICCProfileTransform::CreateTransform(adobeRGB->data(), (unsigned int)adobeRGB->size(), ICCProfileTransform::FORMAT_BGRA);

@@ -117,6 +117,7 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 		// (imgdata.color.profile) describes the camera colors before this conversion and must not be applied again.
 		if (bWideGamut) {
 			ICCProfileTransform::CaptureWideGamutProfile();
+			ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CAMERA);
 		}
 
 		CRawMetadata* metadata = new CRawMetadata(RawProcessor.imgdata.idata.make, RawProcessor.imgdata.idata.model, RawProcessor.imgdata.other.timestamp,

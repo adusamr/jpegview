@@ -263,6 +263,23 @@ public:
 	// Also sets the lookup tables of the high quality resampling filter for the tone curves of the profile
 	// (ICCProfileTransform::GetToneCurveLUT(), NULL for the sRGB tone curve)
 	void SetICCProfile(const ICCProfilePtr& profile) { m_pICCProfile = profile; m_pToneCurveLUT = ICCProfileTransform::GetToneCurveLUT(profile); }
+	// True if the resampler decodes the pixels with tables built from the tone curves of the image profile instead of the
+	// sRGB tables (see SetICCProfile())
+	bool HasProfileToneCurve() const { return m_pToneCurveLUT != NULL; }
+	// True if the conversion to the display of the current DIB used the 16 bit copy of the pixels (see SetPrecisePixels())
+	bool DIBUsesPrecisePixels() const { return m_pDIBRenderTransform != NULL && m_pOrigPixels16 != NULL && m_pToneCurveLUT == NULL; }
+
+	// Where the color information of the image came from (set by the image loader, shown in the About dialog)
+	void SetColorSource(const ICCProfileTransform::CColorSource& colorSource) { m_colorSource = colorSource; }
+	const ICCProfileTransform::CColorSource& GetColorSource() const { return m_colorSource; }
+
+	// How the current DIB was made (shown in the About dialog)
+	enum EViewKind {
+		VIEW_ONE_TO_ONE, // 100%, not rotated
+		VIEW_HIGH_QUALITY, // resampled with the high quality filter
+		VIEW_NOT_HIGH_QUALITY // point sampling: resampling off, rotation, perspective correction, zoom animation
+	};
+	EViewKind GetViewKind() const;
 
 	// Gets the image processing flags as set as default (may varies from file to file)
 	EProcessingFlags GetInitialProcessFlags() const { return m_eProcFlagsInitial; }
@@ -400,6 +417,7 @@ private:
 	void* m_pOrigPixels;
 	// 16 bit copy of the original pixels, NULL if none (see SetPrecisePixels())
 	void* m_pOrigPixels16;
+	ICCProfileTransform::CColorSource m_colorSource; // see SetColorSource()
 	void* m_pEXIFData;
 	CRawMetadata* m_pRawMetadata;
 	int m_nEXIFSize;

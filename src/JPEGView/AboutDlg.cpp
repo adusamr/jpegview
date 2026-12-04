@@ -5,6 +5,7 @@
 #include "Helpers.h"
 #include "JPEGImage.h"
 #include "ICCProfileTransform.h"
+#include "Shlwapi.h" // PathFindExtension()
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // Helpers
@@ -33,78 +34,250 @@ static CString GetReadmeFileName() {
 	return sReadmeFileName;
 }
 
-// How the colors of the current image are converted to the display: with the matrix/TRC fast path of the resampler or
-// of the 1:1 view (PreciseDisplayColors=true), with Little CMS in floating point if the fast path is not possible or
-// differs from Little CMS (see SetMatrixShaper() in ICCProfileTransform.cpp), or with Little CMS in 8 bit when painted
-static CString GetDisplayColorsText(CJPEGImage* pImage) {
-	if (!CDisplayColorProfile::IsEnabled()) {
-		return CNLS::GetString(_T("Display colors: not converted (lcms2.dll not found)"));
+// Name of an image format for the About dialog
+static CString GetImageFormatName(EImageFormat eFormat) {
+	switch (eFormat) {
+		case IF_JPEG: return _T("JPEG");
+		case IF_WindowsBMP: return _T("BMP");
+		case IF_PNG: return _T("PNG");
+		case IF_GIF: return _T("GIF");
+		case IF_TIFF: return _T("TIFF");
+		case IF_WEBP: return _T("WebP");
+		case IF_JXL: return _T("JPEG XL");
+		case IF_HEIF: return _T("HEIF");
+		case IF_AVIF: return _T("AVIF");
+		case IF_QOI: return _T("QOI");
+		case IF_PSD: return _T("PSD");
+		case IF_ICO: return _T("ICO");
+		case IF_TGA: return _T("TGA");
+		case IF_CameraRAW: return CNLS::GetString(_T("Camera RAW"));
+		case IF_JPEG_Embedded: return CNLS::GetString(_T("JPEG preview of a camera RAW file"));
+		case IF_WIC: return CNLS::GetString(_T("Windows Imaging Component (WIC)"));
+		case IF_CLIPBOARD: return CNLS::GetString(_T("Clipboard"));
+		default: return CNLS::GetString(_T("unknown"));
 	}
+}
+
+static CString FormatString(LPCTSTR sFormatKey, LPCTSTR sArg1, LPCTSTR sArg2 = NULL) {
+	CString s;
+	if (sArg2 == NULL) {
+		s.Format(CNLS::GetString(sFormatKey), sArg1);
+	} else {
+		s.Format(CNLS::GetString(sFormatKey), sArg1, sArg2);
+	}
+	return s;
+}
+
+static void AddLine(CString& sText, LPCTSTR sKey, const CString& sValue) {
+	sText += CString(CNLS::GetString(sKey)) + _T(": ") + sValue + _T("\n");
+}
+
+// "converted to 16-bit (or 8-bit) Rec.2020 working space" sources (see ICCProfileTransform::EColorSource)
+static CString GetWorkingSpaceSourceText(LPCTSTR sFormat16, LPCTSTR sFormat8, bool b16Bit, LPCTSTR sProfileName) {
+	return FormatString(b16Bit ? sFormat16 : sFormat8, sProfileName);
+}
+
+// What JPEGView knows about the colors of the current image and how it converts them to the display: the color source
+// of the image (see ICCProfileTransform::EColorSource), its profile, how the current view decodes the pixels to linear
+// light and converts them to the display (matrix/TRC fast path or Little CMS in floating point with PreciseDisplayColors=true,
+// see SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in 8 bit when painted), and the display profile.
+// sFileName: file name of the image (for the archive type of images in archives), can be NULL.
+static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
+	CSettingsProvider& sp = CSettingsProvider::This();
 	CString sText;
+	const CDisplayRenderTransform* pTransform = NULL;
+	bool bPaintConversion = false;
+
+	if (pImage != NULL) {
+		const ICCProfilePtr& profile = pImage->GetICCProfile();
+		bool bProfile = profile != NULL && !profile->empty();
+		pTransform = pImage->DIBRenderTransform();
+		bPaintConversion = pTransform == NULL && CDisplayColorProfile::GetTransform(profile) != NULL;
+		bool bAnyConversion = pTransform != NULL || bPaintConversion;
+
+		// Image format, with the archive type
+		CString sFormat = GetImageFormatName(pImage->GetImageFormat());
+		if (pImage->IsContainer() && sFileName != NULL) {
+			CString sExtension = ::PathFindExtension(sFileName);
+			sExtension.TrimLeft(_T('.'));
+			sExtension.MakeUpper();
+			if (!sExtension.IsEmpty()) {
+				sFormat = FormatString(_T("%s in %s"), sFormat, sExtension);
+			}
+		}
+		AddLine(sText, _T("Image format"), sFormat);
+
+		// Image color source
+		CString sSource;
+		const ICCProfileTransform::CColorSource& source = pImage->GetColorSource();
+		bool b16Bit = pImage->HasPrecisePixels();
+		if (!sp.UseImageColorProfiles()) {
+			sSource = CNLS::GetString(_T("not used (ImageColorProfile=false), treated as sRGB"));
+		} else if (!ICCProfileTransform::IsAvailable()) {
+			sSource = CNLS::GetString(_T("not used (lcms2.dll not found), treated as sRGB"));
+		} else {
+			switch (source.Source) {
+				case ICCProfileTransform::COLOR_SOURCE_CMYK:
+					sSource = source.ProfileName.IsEmpty() ?
+						GetWorkingSpaceSourceText(_T("CMYK, converted to 16-bit Rec.2020 working space"), _T("CMYK, converted to 8-bit Rec.2020 working space"), b16Bit, NULL) :
+						GetWorkingSpaceSourceText(_T("CMYK (%s), converted to 16-bit Rec.2020 working space"), _T("CMYK (%s), converted to 8-bit Rec.2020 working space"), b16Bit, source.ProfileName);
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_LAB:
+					sSource = CNLS::GetString(b16Bit ? _T("Lab, converted to 16-bit Rec.2020 working space") : _T("Lab, converted to 8-bit Rec.2020 working space"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_CAMERA:
+					sSource = CNLS::GetString(b16Bit ? _T("Camera colors, converted to 16-bit Rec.2020 working space") : _T("Camera colors, converted to 8-bit Rec.2020 working space"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL:
+					sSource = source.ProfileName.IsEmpty() ?
+						GetWorkingSpaceSourceText(_T("ICC profile of the original, converted to 16-bit Rec.2020 working space"), _T("ICC profile of the original, converted to 8-bit Rec.2020 working space"), b16Bit, NULL) :
+						GetWorkingSpaceSourceText(_T("ICC profile of the original (%s), converted to 16-bit Rec.2020 working space"), _T("ICC profile of the original (%s), converted to 8-bit Rec.2020 working space"), b16Bit, source.ProfileName);
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_NCLX:
+					sSource = CNLS::GetString(_T("nclx color information (HEIF/AVIF)"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_CICP:
+					sSource = CNLS::GetString(_T("cICP chunk (PNG)"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM:
+					sSource = CNLS::GetString(_T("gAMA and cHRM chunks (PNG)"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_EXIF_ADOBE_RGB:
+					sSource = CNLS::GetString(_T("Adobe RGB marked in EXIF data"));
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_GDIPLUS:
+					sSource = CNLS::GetString(_T("converted to sRGB when loaded (GDI+ color management)"));
+					break;
+				default:
+					if (bProfile) {
+						sSource = CNLS::GetString(_T("embedded ICC profile"));
+					} else if (source.Source == ICCProfileTransform::COLOR_SOURCE_SRGB_ICC) {
+						sSource = CNLS::GetString(_T("embedded sRGB profile, treated as sRGB"));
+					} else if (source.Source == ICCProfileTransform::COLOR_SOURCE_HDR) {
+						sSource = CNLS::GetString(_T("HDR transfer function (PQ or HLG) not supported, treated as sRGB"));
+					} else {
+						sSource = CNLS::GetString(_T("none, treated as sRGB"));
+					}
+					break;
+			}
+		}
+		AddLine(sText, _T("Image color source"), sSource);
+
+		// Image profile model and name
+		if (bProfile) {
+			CString sModel;
+			switch (ICCProfileTransform::GetProfileModel(profile)) {
+				case ICCProfileTransform::PROFILE_MODEL_MATRIX_SRGB_CURVE: sModel = CNLS::GetString(_T("matrix/TRC, sRGB tone curve")); break;
+				case ICCProfileTransform::PROFILE_MODEL_MATRIX_OTHER_CURVE: sModel = CNLS::GetString(_T("matrix/TRC, other tone curve")); break;
+				default: sModel = CNLS::GetString(_T("lookup tables")); break;
+			}
+			AddLine(sText, _T("Image profile model"), sModel);
+			AddLine(sText, _T("Image profile name"), ICCProfileTransform::GetProfileName(profile));
+		}
+
+		// Image tone curve decoding: the resampler and the 1:1 conversion to the display decode the pixels to linear light
+		CJPEGImage::EViewKind eView = pImage->GetViewKind();
+		CString sDecoding;
+		if (pTransform != NULL) {
+			if (pImage->DIBUsesPrecisePixels()) {
+				sDecoding = CNLS::GetString(_T("sRGB table (16 bit)"));
+			} else if (pTransform->IsEncodeSRGB()) {
+				sDecoding = CNLS::GetString(_T("sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)"));
+			} else if (pImage->HasProfileToneCurve()) {
+				sDecoding = CNLS::GetString(_T("table from the tone curves of the image profile"));
+			} else {
+				sDecoding = CNLS::GetString(_T("sRGB table (8 bit)"));
+			}
+		} else if (eView == CJPEGImage::VIEW_HIGH_QUALITY) {
+			// resampled in linear light, encoded again with the 12 bit table of the resampler
+			sDecoding = CNLS::GetString(pImage->HasProfileToneCurve() ? _T("table from the tone curves of the image profile") : _T("sRGB table (8 bit)"));
+		} else {
+			sDecoding = CNLS::GetString(bPaintConversion ? _T("none, converted in 8 bit when painted") : _T("none, the pixels are shown as stored"));
+		}
+		AddLine(sText, _T("Image tone curve decoding"), sDecoding);
+
+		// Current view
+		CString sView;
+		switch (eView) {
+			case CJPEGImage::VIEW_ONE_TO_ONE:
+				sView = CNLS::GetString(bAnyConversion ? _T("100%, converted to the display") : _T("100%, shown as stored"));
+				break;
+			case CJPEGImage::VIEW_HIGH_QUALITY:
+				sView = CNLS::GetString(bAnyConversion ? _T("resampled with high quality, converted to the display") : _T("resampled with high quality"));
+				break;
+			default:
+				sView = CNLS::GetString(_T("not resampled with high quality (e.g. resampling off, rotation, perspective correction, zoom animation)"));
+				break;
+		}
+		AddLine(sText, _T("Current view"), sView);
+	}
+
+	AddLine(sText, _T("PreciseDisplayColors"), sp.PreciseDisplayColors() ? _T("true") : _T("false"));
+
+	// Display profile
 	const CString& sProfileName = CDisplayColorProfile::ActiveProfileName();
-	if (sProfileName.IsEmpty()) {
+	CString sDisplayType;
+	if (!CDisplayColorProfile::IsEnabled()) {
+		sDisplayType = CNLS::GetString(_T("none (lcms2.dll not found), colors not converted"));
+	} else if (!sProfileName.IsEmpty()) {
+		sDisplayType = CNLS::GetString(CDisplayColorProfile::IsActiveProfileLUT() ? _T("lookup tables") : _T("matrix/TRC"));
+	} else {
 		switch (CDisplayColorProfile::SRGBReason()) {
 			case CDisplayColorProfile::SRGB_SettingOff:
-				sText = CNLS::GetString(_T("Display profile: none (DisplayColorProfile=false), the display is treated as sRGB"));
+				sDisplayType = CNLS::GetString(_T("none (DisplayColorProfile=false), treated as sRGB"));
 				break;
 			case CDisplayColorProfile::SRGB_AdvancedColor:
-				sText = CNLS::GetString(_T("Display profile: none, Windows color manages this display (HDR or automatic color management), it is treated as sRGB"));
+				sDisplayType = CNLS::GetString(_T("none, Windows manages the colors (HDR or \"Automatically manage color for apps\"), treated as sRGB"));
 				break;
 			default:
-				sText = CNLS::GetString(_T("Display profile: none, the display is treated as sRGB"));
+				if (!sp.DisplayColorProfilePath().IsEmpty()) {
+					sDisplayType = FormatString(_T("none, the profile file cannot be used (%s), treated as sRGB"), sp.DisplayColorProfilePath());
+				} else {
+					sDisplayType = CNLS::GetString(_T("none (no profile or the sRGB profile assigned in Windows), treated as sRGB"));
+				}
 				break;
 		}
-	} else {
-		sText.Format(CNLS::GetString(_T("Display profile: %s")), (LPCTSTR)sProfileName);
 	}
-	if (pImage == NULL) {
-		return sText;
-	}
-
-	CString sColorSpace = ICCProfileTransform::GetProfileName(pImage->GetICCProfile());
-	if (sColorSpace.IsEmpty()) {
-		sColorSpace = _T("sRGB");
-	}
-	sText += _T("\n") + CString(CNLS::GetString(_T("Current image"))) + _T(": ") + sColorSpace;
-	if (pImage->HasPrecisePixels()) {
-		// 16 bit copy of the pixels for the conversion to the display (see CJPEGImage::SetPrecisePixels())
-		sText += CString(_T(", ")) + CNLS::GetString(_T("16 bits per channel"));
+	AddLine(sText, _T("Display profile type"), sDisplayType);
+	if (CDisplayColorProfile::IsEnabled() && !sProfileName.IsEmpty()) {
+		AddLine(sText, _T("Display profile source"), CNLS::GetString(sp.DisplayColorProfilePath().IsEmpty() ?
+			_T("Windows color management") : _T("INI file (DisplayColorProfile=path:)")));
+		AddLine(sText, _T("Display profile name"), sProfileName);
 	}
 
-	CString sLine, sDifference, sTolerance;
-	sTolerance.Format(_T("%g"), CDisplayRenderTransform::MatrixShaperTolerance());
-	const CDisplayRenderTransform* pTransform = pImage->DIBRenderTransform();
-	if (pTransform != NULL) {
-		// converted to the display by the resampler (or at 1:1 by CBasicProcessing::CopyToDisplay())
-		sDifference.Format(_T("%.7f"), pTransform->MatrixShaperMaxDifference());
-		switch (pTransform->MatrixShaperStatus()) {
-			case CDisplayRenderTransform::MatrixShaperUsed:
-				sLine.Format(CNLS::GetString(_T("Display conversion: fast path, max. difference to Little CMS %s (limit %s)")),
-					(LPCTSTR)sDifference, (LPCTSTR)sTolerance);
-				break;
-			case CDisplayRenderTransform::MatrixShaperCheckFailed:
-				sLine.Format(CNLS::GetString(_T("Display conversion: Little CMS (floating point), the fast path would differ by %s (limit %s)")),
-					(LPCTSTR)sDifference, (LPCTSTR)sTolerance);
-				break;
-			case CDisplayRenderTransform::MatrixShaperImageProfileLUT:
-				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), the image profile has lookup tables"));
-				break;
-			case CDisplayRenderTransform::MatrixShaperDisplayProfileLUT:
-				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), the display profile has lookup tables"));
-				break;
-			default:
-				sLine = CNLS::GetString(_T("Display conversion: Little CMS (floating point), no fast path for these profiles"));
-				break;
+	// Display conversion
+	if (pImage != NULL) {
+		CString sConversion, sDifference, sTolerance;
+		sTolerance.Format(_T("%g"), CDisplayRenderTransform::MatrixShaperTolerance());
+		if (pTransform != NULL) {
+			// converted to the display by the resampler (or at 1:1 by CBasicProcessing::CopyToDisplay())
+			sDifference.Format(_T("%.7f"), pTransform->MatrixShaperMaxDifference());
+			switch (pTransform->MatrixShaperStatus()) {
+				case CDisplayRenderTransform::MatrixShaperUsed:
+					sConversion = FormatString(_T("fast path (max diff %s <= %s)"), sDifference, sTolerance);
+					break;
+				case CDisplayRenderTransform::MatrixShaperCheckFailed:
+					sConversion = FormatString(_T("Little CMS, float (fast path max diff %s > %s)"), sDifference, sTolerance);
+					break;
+				case CDisplayRenderTransform::MatrixShaperImageProfileLUT:
+					sConversion = CNLS::GetString(_T("Little CMS, float (the image profile has lookup tables)"));
+					break;
+				case CDisplayRenderTransform::MatrixShaperDisplayProfileLUT:
+					sConversion = CNLS::GetString(_T("Little CMS, float (the display profile has lookup tables)"));
+					break;
+				default:
+					sConversion = CNLS::GetString(_T("Little CMS, float (no fast path: a matrix or tone curve cannot be inverted)"));
+					break;
+			}
+		} else if (bPaintConversion) {
+			// converted when painted (see CMainDlg::ConvertDIBForDisplay())
+			sConversion = CNLS::GetString(_T("Little CMS, 8 bit, when painted"));
+		} else {
+			sConversion = CNLS::GetString(_T("none"));
 		}
-	} else if (CDisplayColorProfile::GetTransform(pImage->GetICCProfile()) != NULL) {
-		// converted when painted (see CMainDlg::ConvertDIBForDisplay())
-		sLine = CNLS::GetString(CSettingsProvider::This().PreciseDisplayColors() ?
-			_T("Display conversion: Little CMS (8 bit, when painted), this view is not resampled with high quality (e.g. resampling off, rotation)") :
-			_T("Display conversion: Little CMS (8 bit, when painted), PreciseDisplayColors=false"));
-	} else {
-		sLine = CNLS::GetString(_T("Display conversion: none"));
+		AddLine(sText, _T("Display conversion"), sConversion);
 	}
-	sText += _T("\n") + sLine;
+	sText.TrimRight(_T("\n"));
 	return sText;
 }
 
@@ -112,8 +285,8 @@ static CString GetDisplayColorsText(CJPEGImage* pImage) {
 // CAboutDlg
 //////////////////////////////////////////////////////////////////////////////////////////////
 
-CAboutDlg::CAboutDlg(CJPEGImage* pCurrentImage) {
-	m_sDisplayColors = GetDisplayColorsText(pCurrentImage);
+CAboutDlg::CAboutDlg(CJPEGImage* pCurrentImage, LPCTSTR sFileName) {
+	m_sDisplayColors = GetDisplayColorsText(pCurrentImage, sFileName);
 }
 
 CAboutDlg::~CAboutDlg(void) {

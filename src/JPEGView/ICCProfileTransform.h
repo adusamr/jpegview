@@ -138,6 +138,43 @@ public:
 
 	// Name (description) of the profile, empty if none
 	static CString GetProfileName(const ICCProfilePtr& profile);
+	static CString GetProfileName(const void* profile, unsigned int size);
+
+	// How a profile describes the colors (shown in the About dialog)
+	enum EProfileModel {
+		PROFILE_MODEL_NONE, // no profile, or not usable
+		PROFILE_MODEL_MATRIX_SRGB_CURVE, // matrix/TRC with the sRGB tone curve
+		PROFILE_MODEL_MATRIX_OTHER_CURVE, // matrix/TRC with another tone curve
+		PROFILE_MODEL_LUT // lookup tables
+	};
+	static EProfileModel GetProfileModel(const ICCProfilePtr& profile);
+
+	// Where the color information of the image being loaded came from (shown in the About dialog). Per thread slot
+	// set by the decoders, like the captured profile: the image loader attaches it to the image (CJPEGImage::SetColorSource())
+	// and ResetCapturedProfile() clears it.
+	enum EColorSource {
+		COLOR_SOURCE_NONE, // no color information: sRGB
+		COLOR_SOURCE_ICC, // embedded ICC profile
+		COLOR_SOURCE_SRGB_ICC, // embedded ICC profile that is sRGB (not kept, see CaptureProfile())
+		COLOR_SOURCE_NCLX, // nclx color information (HEIF/AVIF)
+		COLOR_SOURCE_CICP, // cICP chunk (PNG)
+		COLOR_SOURCE_GAMA_CHRM, // gAMA and cHRM chunks (PNG)
+		COLOR_SOURCE_EXIF_ADOBE_RGB, // Adobe RGB marked in the EXIF data
+		COLOR_SOURCE_CMYK, // CMYK with profile, converted to the wide gamut working space (ProfileName: the CMYK profile)
+		COLOR_SOURCE_LAB, // Lab, converted to the wide gamut working space
+		COLOR_SOURCE_CAMERA, // camera colors of a RAW file, converted to the wide gamut working space
+		COLOR_SOURCE_JXL_ORIGINAL, // lossy JPEG XL, decoded from its original ICC profile (ProfileName) to the wide gamut working space
+		COLOR_SOURCE_HDR, // HDR transfer function (PQ, HLG) not supported, shown as sRGB
+		COLOR_SOURCE_GDIPLUS // converted to sRGB by GDI+ color management when loaded
+	};
+	struct CColorSource {
+		EColorSource Source = COLOR_SOURCE_NONE;
+		CString ProfileName;
+	};
+	// Sets the color source of the image being loaded. COLOR_SOURCE_HDR is only set if no source is set yet (the decoder
+	// may still find other color information), and a captured embedded profile replaces it (see CaptureProfile()).
+	static void SetColorSource(EColorSource eSource, const CString& sProfileName = CString());
+	static CColorSource GetColorSource();
 
 private:
 	static void* sRGBProfile;
@@ -187,6 +224,10 @@ public:
 	// encodes the linear values with the sRGB tone curve. The 8 bit pixels of the image are then shown unchanged at 1:1.
 	void SetSRGBToSRGB() { m_bSRGBToSRGB = true; }
 	bool IsSRGBToSRGB() const { return m_bSRGBToSRGB; }
+
+	// True if the image profile has lookup tables: the resampled values are encoded with the sRGB tone curve again before
+	// the transform (see the constructor)
+	bool IsEncodeSRGB() const { return m_bEncodeSRGB; }
 
 	// Matrix/TRC fast path, used by Convert() instead of the lcms2 transform (which evaluates every pixel exactly in
 	// floating point, many times slower): display RGB (linear) = matrix * image RGB (linear) + offset, then the inverse
@@ -268,6 +309,9 @@ public:
 	// File name or description of the currently used display profile, empty if none
 	static const CString& ActiveProfileName() { return sm_sProfileName; }
 
+	// True if the display profile in use has lookup tables (not a matrix/TRC profile), see ActiveProfileName()
+	static bool IsActiveProfileLUT() { return sm_bProfileLUT; }
+
 	// Converts width x height 32 bpp BGRA pixels with the given transform (see GetTransform()), using the processing thread pool.
 	// pSource and pTarget may be identical. Returns false if transform is NULL.
 	static bool Apply(void* transform, const void* pSource, void* pTarget, int nWidth, int nHeight);
@@ -299,6 +343,7 @@ private:
 	static bool sm_bValid;
 	static unsigned int sm_nTransformGeneration;
 	static CString sm_sProfileName;
+	static bool sm_bProfileLUT;
 };
 
 // Holds the display color converted copy of a DIB, so that the (costly) conversion is only done

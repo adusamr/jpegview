@@ -924,6 +924,19 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	return pTransform;
 }
 
+CJPEGImage::EViewKind CJPEGImage::GetViewKind() const {
+	// the same decisions as GetDIB() and Resample() for the current DIB
+	if (m_bTrapezoidValid) {
+		return VIEW_NOT_HIGH_QUALITY;
+	}
+	bool bNoResize = m_FullTargetSize.cx == m_nOrigWidth && m_FullTargetSize.cy == m_nOrigHeight;
+	if (bNoResize) {
+		return (fabs(m_dRotationLQ) > 1e-3) ? VIEW_NOT_HIGH_QUALITY : VIEW_ONE_TO_ONE;
+	}
+	bool bHighQuality = GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) && CSettingsProvider::This().DownsamplingFilter() > 0;
+	return bHighQuality ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
+}
+
 float CJPEGImage::IsNightShot() const {
 	if (m_pLDC != NULL) {
 		return m_pLDC->GetHistogram()->IsNightShot();

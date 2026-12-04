@@ -1,5 +1,16 @@
 JPEGView Changelog
 ******************
+[Unreleased] TBD
+Changes:
+- About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item
+  per line: image format, image color source (e.g. embedded ICC profile, nclx, cICP, gAMA and cHRM, Adobe RGB
+  marked in EXIF data, CMYK with the name of its profile converted to the 16-bit or 8-bit Rec.2020 working space,
+  HDR transfer function not supported, converted by GDI+), image profile model (matrix/TRC or lookup tables) and
+  name, how the pixels are decoded to linear light, the current view (100%, resampled with high quality or not),
+  PreciseDisplayColors, display profile type, source and name, and the display conversion (fast path with its
+  largest difference to Little CMS, Little CMS in float and why, or Little CMS in 8 bit when painted).
+  The dialog is larger for this.
+
 [26.12.0] 2026-12-01
 New features:
 - New INI setting PreciseDisplayColors (default true): the high quality resampling filter converts images directly to

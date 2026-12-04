@@ -27,6 +27,7 @@ namespace {
 	// Defined below: true only for the standard sRGB profiles (checked by exact description, not by a text search,
 	// as e.g. "Linear sRGB" profiles share the sRGB primaries but have another tone curve and must be converted)
 	bool IsSRGBProfile(cmsHPROFILE hProfile, const CString& sPath);
+	bool HasOutputLookupTables(cmsHPROFILE hProfile);
 }
 
 void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int size, PixelFormat format)
@@ -301,6 +302,8 @@ namespace {
 
 	// Profile of the image currently being loaded on this thread, see ICCProfileTransform::CaptureProfile()
 	thread_local ICCProfilePtr t_capturedProfile;
+	// Color source of the image currently being loaded on this thread, see ICCProfileTransform::SetColorSource()
+	thread_local ICCProfileTransform::CColorSource t_colorSource;
 
 	// True if the profile is (most likely) a standard sRGB profile - then no transform is needed
 	bool IsSRGBProfile(cmsHPROFILE hProfile, const CString& sPath) {
@@ -582,6 +585,19 @@ bool ICCProfileTransform::KeepEmbeddedColorSpace() {
 
 void ICCProfileTransform::ResetCapturedProfile() {
 	t_capturedProfile.reset();
+	t_colorSource = CColorSource();
+}
+
+void ICCProfileTransform::SetColorSource(EColorSource eSource, const CString& sProfileName) {
+	if (eSource == COLOR_SOURCE_HDR && t_colorSource.Source != COLOR_SOURCE_NONE) {
+		return; // weak: other color information found before is kept
+	}
+	t_colorSource.Source = eSource;
+	t_colorSource.ProfileName = sProfileName;
+}
+
+ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() {
+	return t_colorSource;
 }
 
 ICCProfilePtr ICCProfileTransform::GetCapturedProfile() {
@@ -623,6 +639,14 @@ bool ICCProfileTransform::CaptureProfile(const void* profile, unsigned int size)
 	if (bCapture) {
 		const unsigned char* pBytes = (const unsigned char*)profile;
 		t_capturedProfile = std::make_shared<const std::vector<unsigned char>>(pBytes, pBytes + size);
+	}
+	// Color source for the About dialog, unless the decoder set another one (e.g. nclx, the profile is generated)
+	if (t_colorSource.Source == COLOR_SOURCE_NONE || t_colorSource.Source == COLOR_SOURCE_HDR) {
+		if (bCapture) {
+			SetColorSource(COLOR_SOURCE_ICC);
+		} else if (IsSRGBProfile(profile, size)) {
+			SetColorSource(COLOR_SOURCE_SRGB_ICC);
+		}
 	}
 	return bCapture;
 }
@@ -757,6 +781,36 @@ ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() {
 		return ICCProfilePtr();
 	}();
 	return s_profile;
+}
+
+CString ICCProfileTransform::GetProfileName(const void* profile, unsigned int size) {
+	CString sName;
+	if (profile == NULL || size < 128) return sName;
+	try {
+		cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile, size);
+		if (hProfile != NULL) {
+			sName = GetProfileDisplayName(hProfile, CString());
+			cmsCloseProfile(hProfile);
+		}
+	} catch (...) {}
+	return sName;
+}
+
+ICCProfileTransform::EProfileModel ICCProfileTransform::GetProfileModel(const ICCProfilePtr& profile) {
+	EProfileModel eModel = PROFILE_MODEL_NONE;
+	if (profile == NULL || profile->empty()) return eModel;
+	try {
+		cmsHPROFILE hProfile = cmsOpenProfileFromMem(profile->data(), (cmsUInt32Number)profile->size());
+		if (hProfile != NULL) {
+			switch (GetMatrixShaperToneCurveType(hProfile)) {
+				case 1: eModel = PROFILE_MODEL_MATRIX_SRGB_CURVE; break;
+				case 2: eModel = PROFILE_MODEL_MATRIX_OTHER_CURVE; break;
+				default: eModel = PROFILE_MODEL_LUT; break;
+			}
+			cmsCloseProfile(hProfile);
+		}
+	} catch (...) {}
+	return eModel;
 }
 
 CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& profile) {
@@ -945,6 +999,9 @@ std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorP
 			eCurve = CURVE_LINEAR; sCurveName = L"linear";
 			break;
 		default:
+			if (transferCharacteristics == 16 || transferCharacteristics == 18) {
+				SetColorSource(COLOR_SOURCE_HDR); // PQ, HLG: shown as sRGB (only if no other color information is used)
+			}
 			return data; // HDR (PQ, HLG) and rarely used transfer functions: not handled, shown as before
 	}
 
@@ -1030,6 +1087,7 @@ HMONITOR CDisplayColorProfile::sm_hMonitor = NULL;
 bool CDisplayColorProfile::sm_bValid = false;
 unsigned int CDisplayColorProfile::sm_nTransformGeneration = 1;
 CString CDisplayColorProfile::sm_sProfileName;
+bool CDisplayColorProfile::sm_bProfileLUT = false;
 
 bool CDisplayColorProfile::Update(HWND hWnd) {
 	HMONITOR hMonitor = ::MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
@@ -1127,6 +1185,7 @@ void CDisplayColorProfile::DeleteDisplayTransform() {
 	sm_bEnabled = false;
 	sm_eSRGBReason = SRGB_NoProfile;
 	sm_sProfileName.Empty();
+	sm_bProfileLUT = false;
 }
 
 void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
@@ -1188,6 +1247,7 @@ void CDisplayColorProfile::CreateDisplayTransform(HMONITOR hMonitor) {
 			sm_transform = cmsCreateTransform(hSRGBProfile, TYPE_BGRA_8, hDisplayProfile, TYPE_BGRA_8, INTENT_RELATIVE_COLORIMETRIC, flags);
 			if (sm_transform != NULL) {
 				sm_sProfileName = GetProfileDisplayName(hDisplayProfile, sProfilePath);
+				sm_bProfileLUT = GetMatrixShaperToneCurveType(hDisplayProfile) == 0 || HasOutputLookupTables(hDisplayProfile);
 				sm_displayProfile.swap(profileData);
 			}
 			cmsCloseProfile(hSRGBProfile);
@@ -1579,6 +1639,8 @@ void* ICCProfileTransform::CreateLabTransform(PixelFormat /* format */) {
 
 bool ICCProfileTransform::KeepEmbeddedColorSpace() { return false; }
 void ICCProfileTransform::ResetCapturedProfile() { }
+void ICCProfileTransform::SetColorSource(EColorSource /* eSource */, const CString& /* sProfileName */) { }
+ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() { return CColorSource(); }
 ICCProfilePtr ICCProfileTransform::GetCapturedProfile() { return ICCProfilePtr(); }
 void ICCProfileTransform::SetCapturedProfile(const ICCProfilePtr& /* profile */) { }
 bool ICCProfileTransform::CaptureProfile(const void* /* profile */, unsigned int /* size */) { return false; }
@@ -1590,6 +1652,8 @@ ToneCurveLUTPtr ICCProfileTransform::GetToneCurveLUT(const ICCProfilePtr& /* pro
 std::vector<unsigned char> ICCProfileTransform::CreateProfileFromChromaticities(double, double, double, double, double, double, double, double, double, const wchar_t*) { return std::vector<unsigned char>(); }
 ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() { return ICCProfilePtr(); }
 CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& /* profile */) { return CString(); }
+CString ICCProfileTransform::GetProfileName(const void* /* profile */, unsigned int /* size */) { return CString(); }
+ICCProfileTransform::EProfileModel ICCProfileTransform::GetProfileModel(const ICCProfilePtr& /* profile */) { return PROFILE_MODEL_NONE; }
 bool ICCProfileTransform::IsCMYKProfile(const void* /* profile */, unsigned int /* size */) { return false; }
 void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
 void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
@@ -1611,6 +1675,7 @@ HMONITOR CDisplayColorProfile::sm_hMonitor = NULL;
 bool CDisplayColorProfile::sm_bValid = false;
 unsigned int CDisplayColorProfile::sm_nTransformGeneration = 1;
 CString CDisplayColorProfile::sm_sProfileName;
+bool CDisplayColorProfile::sm_bProfileLUT = false;
 
 bool CDisplayColorProfile::Update(HWND /* hWnd */) { return false; }
 void CDisplayColorProfile::Invalidate() { }

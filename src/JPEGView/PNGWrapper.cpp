@@ -25,6 +25,9 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 		bool bSRGB = false;
 		profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer, &bSRGB);
 		if (!profile.empty() || bSRGB) {
+			if (!profile.empty()) {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CICP);
+			}
 			return profile;
 		}
 		// not supported (e.g. HDR transfer functions PQ and HLG): the other chunks are used
@@ -92,8 +95,12 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 	} else {
 		swprintf_s(sDescription, L"PNG cHRM (sRGB tone curve)");
 	}
-	return ICCProfileTransform::CreateProfileFromChromaticities(dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY,
+	profile = ICCProfileTransform::CreateProfileFromChromaticities(dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY,
 		dGamma, sDescription);
+	if (!profile.empty()) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM);
+	}
+	return profile;
 }
 
 // Uncomment to build without APNG support

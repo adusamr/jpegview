@@ -136,6 +136,7 @@ private:
 	CString m_sLastAvifFileName; // Only for animated AVIF files
 	CString m_sAnimationProfileFile; // file name of m_animationProfile
 	ICCProfilePtr m_animationProfile; // embedded profile of the animation being played (decoders read it only for the first frame)
+	ICCProfileTransform::CColorSource m_animationColorSource; // color source of m_animationProfile
 	CString m_sLastZipFileName; // Only for ZIP files
 	int m_nZipCount;
 	std::vector<ZipEntry> zipEntries;

@@ -494,6 +494,11 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 		Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, nChannels, 0, IF_PSD, false, 0, 1, 0);
 		if (bWideGamutTransform && bTransformed) {
 			ICCProfileTransform::CaptureWideGamutProfile();
+			if (nColorMode == MODE_CMYK) {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CMYK, ICCProfileTransform::GetProfileName(pICCProfile, nICCProfileSize));
+			} else {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_LAB);
+			}
 		}
 		Image->SetPrecisePixels(pPixels16);
 		pPixels16 = NULL; // owned by the image

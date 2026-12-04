@@ -67,6 +67,7 @@ void * TurboJpeg::ReadImage(int &width,
 					tj3Free(iccBuf);
 					} else if (CSettingsProvider::This().UseImageColorProfiles() && (bAdobeRGB || IsMarkedAsAdobeRGB(buffer, sizebytes))) {
 						// No embedded profile, but Adobe RGB: cameras mark it in the EXIF data instead of embedding a profile
+						ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_EXIF_ADOBE_RGB);
 						ICCProfilePtr adobeRGB = ICCProfileTransform::GetAdobeRGBProfile();
 						if (adobeRGB != NULL) {
 							// converts to sRGB, or keeps the profile with the image (then NULL is returned)

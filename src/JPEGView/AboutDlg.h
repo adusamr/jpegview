@@ -26,8 +26,9 @@ public:
 	LRESULT OnCloseDialog(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/, BOOL& /*bHandled*/);
 	LRESULT OnLinkClicked(WPARAM wParam, LPNMHDR lpnmhdr, BOOL& bHandled);
 
-	// pCurrentImage: the image shown in the main window (NULL if none), its display color conversion is shown
-	CAboutDlg(CJPEGImage* pCurrentImage = NULL);
+	// pCurrentImage: the image shown in the main window (NULL if none), what JPEGView knows about its colors and how it
+	// converts them to the display are shown. sFileName: its file name (NULL if none)
+	CAboutDlg(CJPEGImage* pCurrentImage = NULL, LPCTSTR sFileName = NULL);
 	~CAboutDlg(void);
 
 private:

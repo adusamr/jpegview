@@ -28,7 +28,11 @@ static std::vector<unsigned char> GetCICPProfile(heif::ImageHandle& handle, cons
 	if (nPrimaries < 0) {
 		return std::vector<unsigned char>();
 	}
-	return ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer);
+	std::vector<unsigned char> profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer);
+	if (!profile.empty()) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
+	}
+	return profile;
 }
 
 void * HeifReader::ReadImage(int &width,

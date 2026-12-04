@@ -146,6 +146,9 @@ void* AvifReader::ReadImage(int& width,
 			// No ICC profile: use the color primaries and transfer characteristics of the nclx box (e.g. Display P3)
 			std::vector<unsigned char> cicpProfile = ICCProfileTransform::CreateProfileFromCICP(
 				cache.decoder->image->colorPrimaries, cache.decoder->image->transferCharacteristics);
+			if (!cicpProfile.empty()) {
+				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
+			}
 			cache.transform = ICCProfileTransform::CreateTransform(cicpProfile.data(), (unsigned int)cicpProfile.size(), ICCProfileTransform::FORMAT_BGRA);
 		}
 	}

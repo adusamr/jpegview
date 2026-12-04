@@ -81,6 +81,7 @@ struct JxlReader::jxl_cache {
 	int total_frames;
 	bool wide_gamut; // decoded to the wide gamut working space (see SetOutputColorEncoding())
 	bool decode16; // decoded as 16 bit RGB for the 16 bit copy of the pixels (see JxlReader::ReadImage())
+	CString original_profile_name; // name of the original ICC profile if wide_gamut
 };
 
 JxlReader::jxl_cache JxlReader::cache = { 0 };
@@ -149,6 +150,18 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 		} else if (status == JXL_DEC_COLOR_ENCODING) {
 			// Lossy images: the color encoding of the decoded pixels
 			cache.wide_gamut = SetOutputColorEncoding(cache.decoder.get(), cache.info);
+			if (cache.wide_gamut) {
+				// name of the original ICC profile, for the About dialog (see ReadImage())
+				size_t original_size = 0;
+				if (JXL_DEC_SUCCESS == JxlDecoderGetICCProfileSize(cache.decoder.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &original_size) &&
+					original_size > 0) {
+					std::vector<uint8_t> original(original_size);
+					if (JXL_DEC_SUCCESS == JxlDecoderGetColorAsICCProfile(cache.decoder.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL,
+						original.data(), original.size())) {
+						cache.original_profile_name = ICCProfileTransform::GetProfileName(original.data(), (unsigned int)original.size());
+					}
+				}
+			}
 			// Get the ICC color profile of the pixel data
 			size_t icc_size;
 			if (JXL_DEC_SUCCESS !=
@@ -328,6 +341,9 @@ void* JxlReader::ReadImage(int& width,
 	}
 	if (cache.transform == NULL)
 		cache.transform = ICCProfileTransform::CreateTransform(icc_profile.data(), icc_profile.size(), ICCProfileTransform::FORMAT_RGBA);
+	if (cache.wide_gamut) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL, cache.original_profile_name);
+	}
 	if (pPixels16 != NULL) {
 		if (cache.transform == NULL) {
 			*ppPixels16 = pPixels16; // the pixels stay in the wide gamut working space (the profile is kept with the image)
