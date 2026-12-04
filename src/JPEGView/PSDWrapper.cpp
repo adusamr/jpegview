@@ -49,6 +49,7 @@
 #include "TJPEGWrapper.h"
 #include "ICCProfileTransform.h"
 #include "SettingsProvider.h"
+#include "BasicProcessing.h"
 
 
 #define PSD_HEADER_SIZE 26
@@ -477,11 +478,16 @@ CJPEGImage* PsdReader::ReadImage(LPCTSTR strFileName, Helpers::ETransparencyMode
 				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_Lab,
 					pPixelData, pPixelData, nWidth, nHeight, nRowSize);
 			} else if (bWideGamutTransform && nColorMode == MODE_Lab && nChannels == 4) {
-				// 16 bit B, G, R, A (no 8 bit output), the 8 bit pixels are converted by DoTransform() below
+				// 16 bit B, G, R, A, and the 8 bit pixels rounded from it, like for the other images in the working space
+				// (rows of nWidth * 4 bytes in both). Both are blended with the background below.
 				pBGRA16 = ICCProfileTransform::DoWideGamutTransform16(NULL, 0, ICCProfileTransform::FORMAT_LabA,
 					pPixelData, NULL, nWidth, nHeight, nRowSize);
+				if (pBGRA16 != NULL) {
+					CBasicProcessing::ConvertBGRA16To8Bit(nWidth, nHeight, pBGRA16, pPixelData);
+				}
 			}
-			bTransformed = pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
+			bTransformed = pPixels16 != NULL || pBGRA16 != NULL ||
+				ICCProfileTransform::DoTransform(transform, pPixelData, pPixelData, nWidth, nHeight, nRowSize);
 		}
 
 		if (nChannels == 4) {

@@ -876,13 +876,15 @@ namespace {
 			switch (format) {
 				case ICCProfileTransform::FORMAT_CMYK:
 				case ICCProfileTransform::FORMAT_CMYK_INVERTED:
+				case ICCProfileTransform::FORMAT_CMYK_16:
 					if (profile == NULL || size < 128) return NULL;
 					hIn = cmsOpenProfileFromMem(profile, size);
 					if (hIn != NULL && cmsGetColorSpace(hIn) != cmsSigCmykData) {
 						cmsCloseProfile(hIn);
 						return NULL;
 					}
-					inFormat = (format == ICCProfileTransform::FORMAT_CMYK) ? TYPE_CMYK_8 : TYPE_CMYK_8_REV;
+					inFormat = (format == ICCProfileTransform::FORMAT_CMYK) ? TYPE_CMYK_8 :
+						(format == ICCProfileTransform::FORMAT_CMYK_16) ? TYPE_CMYK_16 : TYPE_CMYK_8_REV;
 					outFormat = TYPE_BGR_8;
 					break;
 				case ICCProfileTransform::FORMAT_Lab:
@@ -948,7 +950,7 @@ bool ICCProfileTransform::KeepPrecisePixels() {
 void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
 	const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride) {
 	if (!KeepPrecisePixels() || inputBuffer == NULL || width == 0 || height == 0 ||
-		(format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED && format != FORMAT_Lab && format != FORMAT_LabA) ||
+		(format != FORMAT_CMYK && format != FORMAT_CMYK_INVERTED && format != FORMAT_CMYK_16 && format != FORMAT_Lab && format != FORMAT_LabA) ||
 		((outputBuffer == NULL) != (format == FORMAT_LabA))) {
 		return NULL;
 	}
@@ -966,7 +968,7 @@ void* ICCProfileTransform::DoWideGamutTransform16(const void* profile, unsigned 
 	if (pPixels16 != NULL) {
 		memset(pPixels16, 0, nStride16 * height); // padding
 		if (stride == 0) {
-			stride = width * ((format == FORMAT_Lab) ? 3 : 4);
+			stride = width * ((format == FORMAT_Lab) ? 3 : (format == FORMAT_CMYK_16) ? 8 : 4);
 		}
 		// in parallel, in ranges of lines
 		const uint8* pInput = (const uint8*)inputBuffer;

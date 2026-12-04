@@ -241,9 +241,32 @@ static const GUID JV_GUID_WICPixelFormat64bppBGRA = { 0x1562ff7c, 0xd352, 0x46f9
 static const GUID JV_GUID_WICPixelFormat64bppPRGBA = { 0x6fddc324, 0x4e03, 0x4bfe, { 0xb1, 0x85, 0x3d, 0x77, 0x76, 0x8d, 0xc9, 0x17 } };
 static const GUID JV_GUID_WICPixelFormat64bppPBGRA = { 0x8c518e8e, 0xa4ec, 0x468b, { 0xae, 0x70, 0xc9, 0xa3, 0x5a, 0x9c, 0x55, 0x30 } };
 
+// Reads the pixels of a CMYK frame as 8 bit C, M, Y, K (nWidth * 4 bytes per line). 16 bit CMYK is rounded to 8 bit here,
+// in strips of lines: WIC's format converter from 64bppCMYK to 32bppCMYK does not only round, it changes the colors.
+static bool ReadCMYK8BitWithWIC(IWICBitmapFrameDecode* pFrame, bool b16Bit, UINT nWidth, UINT nHeight, unsigned char* pCMYK) {
+	if (!b16Bit) {
+		return SUCCEEDED(pFrame->CopyPixels(NULL, nWidth * 4, nWidth * 4 * nHeight, pCMYK));
+	}
+	const UINT nStripLines = max(1u, min(nHeight, (UINT)((8u << 20) / (nWidth * 8u))));
+	std::vector<uint16> strip((size_t)nWidth * 4 * nStripLines);
+	for (UINT y = 0; y < nHeight; y += nStripLines) {
+		UINT nLines = min(nStripLines, nHeight - y);
+		WICRect rect = { 0, (INT)y, (INT)nWidth, (INT)nLines };
+		if (FAILED(pFrame->CopyPixels(&rect, nWidth * 8, nWidth * 8 * nLines, (BYTE*)strip.data()))) {
+			return false;
+		}
+		unsigned char* pTarget = pCMYK + (size_t)y * nWidth * 4;
+		for (size_t i = 0, n = (size_t)nWidth * 4 * nLines; i < n; i++) {
+			pTarget[i] = (unsigned char)((strip[i] + 128) / 257);
+		}
+	}
+	return true;
+}
+
 // Reads a frame of a CMYK image (TIFF) with WIC, as GDI+ only delivers RGB, and converts it with the embedded CMYK profile
 // with lcms2: to the wide gamut working space if the embedded color space is kept (bWideGamut is then set to true, see
-// ICCProfileTransform::CreateWideGamutTransform()), else to sRGB.
+// ICCProfileTransform::CreateWideGamutTransform()), else to sRGB. With the 16 bit copy of the pixels
+// (ICCProfileTransform::KeepPrecisePixels()), 16 bit CMYK is converted with its 16 bit values, else as 8 bit CMYK.
 // Returns NULL if the image is not 8 or 16 bit CMYK without alpha or cannot be read - then GDI+ converts it to sRGB as before.
 static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, const std::vector<unsigned char>& profile, bool& isOutOfMemory, bool& bWideGamut) {
 	isOutOfMemory = false;
@@ -257,8 +280,6 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		CComPtr<IWICImagingFactory> pFactory;
 		CComPtr<IWICBitmapDecoder> pDecoder;
 		CComPtr<IWICBitmapFrameDecode> pFrame;
-		CComPtr<IWICFormatConverter> pConverter;
-		IWICBitmapSource* pSource = NULL; // not ref counted, pFrame or pConverter
 		UINT nFrameCount = 0, nWidth = 0, nHeight = 0;
 		WICPixelFormatGUID pixelFormat;
 		if (FAILED(::CoCreateInstance(JV_CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), (void**)&pFactory)) ||
@@ -270,18 +291,15 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		if (FAILED(pDecoder->GetFrame(nFrameIndex, &pFrame)) || FAILED(pFrame->GetPixelFormat(&pixelFormat))) {
 			return NULL;
 		}
+		bool b16BitCMYK = false;
 		if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat32bppCMYK)) {
-			pSource = pFrame;
+			// 8 bit CMYK
 		} else if (IsEqualGUID(pixelFormat, JV_GUID_WICPixelFormat64bppCMYK)) {
-			if (FAILED(pFactory->CreateFormatConverter(&pConverter)) ||
-				FAILED(pConverter->Initialize(pFrame, JV_GUID_WICPixelFormat32bppCMYK, WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom))) {
-				return NULL;
-			}
-			pSource = pConverter;
+			b16BitCMYK = true;
 		} else {
 			return NULL; // not CMYK or with alpha channel
 		}
-		if (FAILED(pSource->GetSize(&nWidth, &nHeight)) || nWidth == 0 || nHeight == 0 ||
+		if (FAILED(pFrame->GetSize(&nWidth, &nHeight)) || nWidth == 0 || nHeight == 0 ||
 			nWidth > MAX_IMAGE_DIMENSION || nHeight > MAX_IMAGE_DIMENSION) {
 			return NULL;
 		}
@@ -297,14 +315,28 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 		if (transform == NULL) {
 			return NULL;
 		}
-		pCMYK = new(std::nothrow) unsigned char[(size_t)nWidth * 4 * nHeight];
 		pDIB = new(std::nothrow) unsigned char[(size_t)Helpers::DoPadding(nWidth * 3, 4) * nHeight];
-		if (pCMYK == NULL || pDIB == NULL) {
+		if (pDIB != NULL && b16BitCMYK && bWideGamut && ICCProfileTransform::KeepPrecisePixels() && (double)nWidth * nHeight * 8 <= UINT_MAX) {
+			// 16 bit CMYK with its 16 bit values to the 16 bit copy of the pixels, the 8 bit pixels rounded from it. If this
+			// fails (e.g. out of memory), it is converted as 8 bit CMYK below.
+			unsigned char* pCMYK16 = new(std::nothrow) unsigned char[(size_t)nWidth * 8 * nHeight];
+			if (pCMYK16 != NULL && SUCCEEDED(pFrame->CopyPixels(NULL, nWidth * 8, nWidth * 8 * nHeight, pCMYK16))) {
+				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
+					ICCProfileTransform::FORMAT_CMYK_16, pCMYK16, pDIB, nWidth, nHeight, nWidth * 8);
+			}
+			delete[] pCMYK16;
+		}
+		if (pPixels16 == NULL && pDIB != NULL) {
+			pCMYK = new(std::nothrow) unsigned char[(size_t)nWidth * 4 * nHeight];
+		}
+		if (pDIB == NULL || (pPixels16 == NULL && pCMYK == NULL)) {
 			isOutOfMemory = true;
-		} else if (SUCCEEDED(pSource->CopyPixels(NULL, nWidth * 4, nWidth * 4 * nHeight, pCMYK))) {
-			// with 16 bit output for the 16 bit copy of the pixels if wanted (ICCProfileTransform::KeepPrecisePixels())
-			pPixels16 = bWideGamut ? ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
-				ICCProfileTransform::FORMAT_CMYK, pCMYK, pDIB, nWidth, nHeight, nWidth * 4) : NULL;
+		} else if (pPixels16 != NULL || ReadCMYK8BitWithWIC(pFrame, b16BitCMYK, nWidth, nHeight, pCMYK)) {
+			// 8 bit CMYK: with 16 bit output for the 16 bit copy of the pixels if wanted (ICCProfileTransform::KeepPrecisePixels())
+			if (pPixels16 == NULL && bWideGamut) {
+				pPixels16 = ICCProfileTransform::DoWideGamutTransform16(profile.data(), (unsigned int)profile.size(),
+					ICCProfileTransform::FORMAT_CMYK, pCMYK, pDIB, nWidth, nHeight, nWidth * 4);
+			}
 			if (pPixels16 != NULL || ICCProfileTransform::DoTransform(transform, pCMYK, pDIB, nWidth, nHeight, nWidth * 4)) {
 				pImage = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 3, 0, IF_TIFF, false, nFrameIndex, nFrameCount, 100);
 				pDIB = NULL; // owned by the image

@@ -19,6 +19,7 @@ public:
 		FORMAT_LabA,
 		FORMAT_CMYK, // 4 bytes C, M, Y, K, 0 = no ink
 		FORMAT_CMYK_INVERTED, // 4 bytes C, M, Y, K, 255 = no ink (Adobe CMYK JPEGs)
+		FORMAT_CMYK_16, // 8 bytes C, M, Y, K with 16 bits each, 0 = no ink (only for DoWideGamutTransform16())
 	};
 
 	// Create a transform from given ICC Profile to standard sRGB color space.
@@ -71,12 +72,14 @@ public:
 	static bool KeepPrecisePixels();
 
 	// Same as DoTransform() with a transform from CreateWideGamutTransform() (format FORMAT_CMYK, FORMAT_CMYK_INVERTED
-	// or FORMAT_Lab, from the same profile), but converted with 16 bit output: writes the result rounded to 8 bit BGR
+	// or FORMAT_Lab, from the same profile; or FORMAT_CMYK_16, 16 bit CMYK with the 16 bit values, for which there is
+	// no 8 bit transform), but converted with 16 bit output: writes the result rounded to 8 bit BGR
 	// (lines padded to 4 bytes) to outputBuffer and returns the 16 bit BGR pixels for CJPEGImage::SetPrecisePixels()
 	// (allocated with new uint8[], lines padded to 4 bytes). Multithreaded. Returns NULL without writing to outputBuffer
 	// if KeepPrecisePixels() is false or the conversion is not possible: then convert with DoTransform() as before.
 	// FORMAT_LabA: returns 16 bit B, G, R, A (8 bytes per pixel, lines not padded, for Helpers::BlendAlphaToBGR48()) and
-	// outputBuffer must be NULL (no 8 bit output: the caller converts with DoTransform() for the 8 bit pixels).
+	// outputBuffer must be NULL (no 8 bit output: the caller rounds it with CBasicProcessing::ConvertBGRA16To8Bit() for
+	// the 8 bit pixels, then blends both with the background).
 	static void* DoWideGamutTransform16(const void* profile, unsigned int size, PixelFormat format,
 		const void* inputBuffer, void* outputBuffer, unsigned int width, unsigned int height, unsigned int stride = 0);
 
