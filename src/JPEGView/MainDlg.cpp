@@ -181,6 +181,12 @@ static bool IsImageAdjustmentCommand(int nCommand) {
 	}
 }
 
+// True for the commands of free rotation and perspective correction, not available with PreciseDisplayColors=true:
+// they resample the 8 bit pixels and drop the high precision copy of the pixels (see CJPEGImage::RotateOriginalPixels())
+static bool IsFreeTransformCommand(int nCommand) {
+	return nCommand == IDM_ROTATE || nCommand == IDM_PERSPECTIVE;
+}
+
 // The deletion command IDM_MOVE_TO_RECYCLE_BIN_INI stands for, according to DeleteConfirmation in the INI file
 static int GetDeleteCommandFromSettings() {
 	switch (CSettingsProvider::This().DeleteConfirmation()) {
@@ -1897,6 +1903,13 @@ LRESULT CMainDlg::OnContextMenu(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam, BOO
 
 	if (!bCanDoLosslessJPEGTransform) ::EnableMenuItem(hMenuTrackPopup, SUBMENU_POS_TRANSFORM_LOSSLESS, MF_BYPOSITION | MF_GRAYED);
 
+	if (CSettingsProvider::This().PreciseDisplayColors()) {
+		// not available, see IsFreeTransformCommand()
+		HMENU hMenuTransform = ::GetSubMenu(hMenuTrackPopup, SUBMENU_POS_TRANSFORM);
+		::EnableMenuItem(hMenuTransform, IDM_ROTATE, MF_BYCOMMAND | MF_GRAYED);
+		::EnableMenuItem(hMenuTransform, IDM_PERSPECTIVE, MF_BYCOMMAND | MF_GRAYED);
+	}
+
 	if (m_pCurrentImage == NULL) {
 		::EnableMenuItem(hMenuTrackPopup, IDM_SAVE, MF_BYCOMMAND | MF_GRAYED);
 		::EnableMenuItem(hMenuTrackPopup, IDM_RELOAD, MF_BYCOMMAND | MF_GRAYED);
@@ -2019,6 +2032,10 @@ void CMainDlg::ExecuteCommand(int nCommand) {
 	InvalidateHelpDlg();
 	if (sp.PreciseDisplayColors() && IsImageAdjustmentCommand(nCommand)) {
 		SetToast(CNLS::GetString(_T("Image adjustments are not available with PreciseDisplayColors=true")));
+		return;
+	}
+	if (sp.PreciseDisplayColors() && IsFreeTransformCommand(nCommand)) {
+		SetToast(CNLS::GetString(_T("Free rotation and perspective correction are not available with PreciseDisplayColors=true")));
 		return;
 	}
 	switch (nCommand) {

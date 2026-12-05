@@ -991,6 +991,11 @@ void CJPEGImage::SetFileDependentProcessParams(LPCTSTR sFileName, CProcessParams
 	if (m_bInParamDB) {
 		if (!::GetProcessingFlag(pParams->ProcFlags, PFLAG_KeepParams)) {
 			dbEntry->WriteToProcessParams(pParams->ImageProcParams, pParams->ProcFlags, pParams->RotationParams);
+			if (CSettingsProvider::This().PreciseDisplayColors()) {
+				// free rotation is not available with PreciseDisplayColors=true (it would drop the high precision copy
+				// of the pixels, see RotateOriginalPixels()), rotation by multiples of 90 degrees is
+				pParams->RotationParams.FreeRotation = 0.0;
+			}
 			dbEntry->GetColorCorrectionAmounts(m_fColorCorrectionFactors);
 			dbEntry->WriteToGeometricParams(pParams->Zoom, pParams->Offsets, SizeAfterRotation(pParams->RotationParams),
 				dbEntry->IsStoredRelativeToScreenSize() ? pParams->MonitorSize : CSize(pParams->TargetWidth, pParams->TargetHeight));
