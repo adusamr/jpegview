@@ -3,6 +3,7 @@
 #include "NLS.h"
 #include "SettingsProvider.h"
 #include "Helpers.h"
+#include "HelpersGUI.h"
 #include "JPEGImage.h"
 #include "ICCProfileTransform.h"
 #include "Shlwapi.h" // PathFindExtension()
@@ -343,6 +344,19 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 			(source.Source == ICCProfileTransform::COLOR_SOURCE_CMYK || source.Source == ICCProfileTransform::COLOR_SOURCE_LAB ||
 			 source.Source == ICCProfileTransform::COLOR_SOURCE_CAMERA || source.Source == ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL);
 		AddLine(sText, _T("Current color management processing"), GetProcessingText(pImage, pTransform, bPaintConversion, bWorkingSpace));
+
+		// Causes of reduced color accuracy, as the red warning on the image (PreciseDisplayColors=true)
+		std::vector<CString> causes = HelpersGUI::GetAccuracyLossCauses(pImage->GetAccuracyLoss());
+		if (!causes.empty()) {
+			CString sCauses;
+			for (size_t i = 0; i < causes.size(); i++) {
+				if (i > 0) {
+					sCauses += _T(", ");
+				}
+				sCauses += causes[i];
+			}
+			AddLine(sText, _T("Reduced color accuracy"), sCauses);
+		}
 	}
 
 	// Display profile

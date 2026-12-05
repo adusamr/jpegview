@@ -230,6 +230,30 @@ public:
 	static void SetColorSource(EColorSource eSource, const CString& sProfileName = CString(), const CString& sDetails = CString());
 	static CColorSource GetColorSource();
 
+	// Causes of reduced color accuracy with PreciseDisplayColors=true: the image is shown with less precision than this
+	// setting gives, or its colors were converted to 8 bit sRGB when loaded. Bit flags, several causes can apply. Shown as
+	// red warning on the image and in the About dialog (see CJPEGImage::GetAccuracyLoss()).
+	enum EAccuracyLoss {
+		ACCURACY_LOSS_NONE = 0,
+		ACCURACY_LOSS_OUT_OF_MEMORY_LOADING = 1 << 0, // no memory for the high precision copy of the pixels, or for the 16 bit values to create it from
+		ACCURACY_LOSS_OUT_OF_MEMORY_ROTATING = 1 << 1, // the high precision copy was dropped by a rotation by 90 degrees (CJPEGImage::Rotate())
+		ACCURACY_LOSS_OUT_OF_MEMORY_MIRRORING = 1 << 2, // ... by mirroring (CJPEGImage::Mirror())
+		ACCURACY_LOSS_OUT_OF_MEMORY_CROPPING = 1 << 3, // ... by cropping (CJPEGImage::Crop())
+		ACCURACY_LOSS_TOO_LARGE_FOR_16_BIT = 1 << 4, // too large to be read with 16 bits per channel (WIC reads at most 4 GB at once)
+		ACCURACY_LOSS_WORKING_SPACE_CONVERSION = 1 << 5, // lcms2 could not create the conversion to the working space
+		ACCURACY_LOSS_DISPLAY_CONVERSION = 1 << 6, // lcms2 could not create the floating point conversion to the display
+		ACCURACY_LOSS_NO_LCMS = 1 << 7, // lcms2.dll not found: no color management (see IsAvailable())
+		ACCURACY_LOSS_ANIMATED_PNG = 1 << 8, // animated PNG with 16 bits per channel, read with 8 bits
+		ACCURACY_LOSS_GDIPLUS_8_BIT = 1 << 9, // more than 8 bits per channel, read with 8 bits by GDI+
+		ACCURACY_LOSS_WIC_8_BIT = 1 << 10, // more than 8 bits per channel, read with 8 bits by WIC
+		ACCURACY_LOSS_GDIPLUS_COLOR_MANAGEMENT = 1 << 11, // converted to 8 bit sRGB by GDI+ color management (COLOR_SOURCE_GDIPLUS)
+		ACCURACY_LOSS_PROFILE_UNUSABLE = 1 << 12 // the embedded profile cannot be used, the pixels are shown as sRGB (see CreateTransform())
+	};
+	// Adds causes for the image being loaded on this thread. Per thread slot like the color source: the image loader
+	// attaches the causes to the image (CJPEGImage::AddAccuracyLoss()) and ResetCapturedProfile() clears them.
+	static void AddAccuracyLoss(unsigned int nLoss);
+	static unsigned int GetAccuracyLoss();
+
 private:
 	static void* sRGBProfile;
 };
@@ -395,6 +419,9 @@ public:
 	// Thread safe, unlike the other methods: also called by the image loading thread (resampling of read ahead images).
 	// Returns an empty pointer before the first call of Update().
 	static DisplayRenderTransformPtr GetRenderTransform(const ICCProfilePtr& profile);
+	// True if GetRenderTransform() creates transforms: display color management is on and Update() was called. An empty
+	// pointer from it then means that lcms2 could not create the transform. Thread safe.
+	static bool CanRender();
 
 private:
 	static void DeleteDisplayTransform();

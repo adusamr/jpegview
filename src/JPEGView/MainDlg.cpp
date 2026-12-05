@@ -832,9 +832,21 @@ LRESULT CMainDlg::OnPaint(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, B
 		HelpersGUI::DrawTextBordered(dc, buff, GetZoomTextRect(imageProcessingArea), DT_RIGHT);
 	}
 
+	// Red warning with the causes of reduced color accuracy (PreciseDisplayColors=true, see CJPEGImage::GetAccuracyLoss()),
+	// where the toasts are shown: a toast is shown below it
+	int nToastTop = 20;
+	if (m_pCurrentImage != NULL) {
+		HelpersGUI::SelectDefaultSystemFont(dc);
+		int nWarningBottom = HelpersGUI::DrawAccuracyWarning(dc, m_pCurrentImage->GetAccuracyLoss(),
+			CRect(m_clientRect.right/2, nToastTop, m_clientRect.right-30, m_clientRect.bottom));
+		if (nWarningBottom > nToastTop) {
+			nToastTop = nWarningBottom + HelpersGUI::ScaleToScreen(6);
+		}
+	}
+
 	if (!m_strToast.IsEmpty())
 	{
-		CRect rectToast(m_clientRect.right/2, 20, m_clientRect.right-30, 80); //left,top,right,btm
+		CRect rectToast(m_clientRect.right/2, nToastTop, m_clientRect.right-30, nToastTop + 60); //left,top,right,btm
 		HelpersGUI::SelectDefaultSystemFont(dc);
 		HelpersGUI::DrawTextBordered(dc, m_strToast.GetString(), &rectToast, DT_RIGHT);
 	}

@@ -130,6 +130,7 @@ private:
 
 	Gdiplus::Bitmap* m_pLastBitmap; // Last read GDI+ bitmap, cached to speed up GIF animations
 	CString m_sLastFileName; // Only for GDI+ files
+	bool m_bLastBitmapColorManaged; // m_pLastBitmap was converted to sRGB by GDI+ color management (COLOR_SOURCE_GDIPLUS)
 	CString m_sLastWebpFileName; // Only for animated WebP files
 	CString m_sLastPngFileName; // Only for animated PNG files
 	CString m_sLastJxlFileName; // Only for animated JPEG XL files

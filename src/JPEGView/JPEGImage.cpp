@@ -96,6 +96,8 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 	m_pOrigPixels16 = NULL;
 	m_ePreciseFormat = PRECISE_BGR16;
 	m_nSourceBitDepth = 8;
+	m_nAccuracyLoss = 0;
+	m_nDisplayAccuracyLoss = 0;
 
 	m_nPixelHash = nJPEGHash;
 	m_eImageFormat = eImageFormat;
@@ -735,6 +737,9 @@ bool CJPEGImage::Rotate(int nRotation) {
 		void* pNewPixels16 = CBasicProcessing::Rotate48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, nRotation, PreciseBytesPerPixel());
 		FreePrecisePixels(); // also if the rotation failed: the 8 bit pixels are used then
 		m_pOrigPixels16 = pNewPixels16;
+		if (pNewPixels16 == NULL) {
+			m_nAccuracyLoss |= ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_ROTATING;
+		}
 	}
 	if (nRotation != 180) {
 		// swap width and height
@@ -761,8 +766,11 @@ bool CJPEGImage::Mirror(bool bHorizontally) {
 	m_pOrigPixels = pNewOriginalPixels;
 	if (m_pOrigPixels16 != NULL) {
 		void* pNewPixels16 = CBasicProcessing::Mirror48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, bHorizontally, PreciseBytesPerPixel());
-		FreePrecisePixels();
+		FreePrecisePixels(); // also if mirroring failed: the 8 bit pixels are used then
 		m_pOrigPixels16 = pNewPixels16;
+		if (pNewPixels16 == NULL) {
+			m_nAccuracyLoss |= ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_MIRRORING;
+		}
 	}
 	MarkAsDestructivelyProcessed();
 	m_bIsProcessedNoParamDB = true;
@@ -786,8 +794,11 @@ bool CJPEGImage::Crop(CRect cropRect) {
 	m_pOrigPixels = pNewOriginalPixels;
 	if (m_pOrigPixels16 != NULL) {
 		void* pNewPixels16 = CBasicProcessing::Crop48bpp(m_nOrigWidth, m_nOrigHeight, m_pOrigPixels16, cropRect, PreciseBytesPerPixel());
-		FreePrecisePixels();
+		FreePrecisePixels(); // also if cropping failed: the 8 bit pixels are used then
 		m_pOrigPixels16 = pNewPixels16;
+		if (pNewPixels16 == NULL) {
+			m_nAccuracyLoss |= ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_CROPPING;
+		}
 	}
 	m_nOrigWidth = cropRect.Width();
 	m_nOrigHeight = cropRect.Height();
@@ -873,7 +884,19 @@ void* CJPEGImage::DIBPixelsLastProcessedForExport() {
 	return pDIB;
 }
 
-DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid) const {
+unsigned int CJPEGImage::GetAccuracyLoss() const {
+	if (!CSettingsProvider::This().PreciseDisplayColors() || m_bIsThumbnailImage) {
+		return 0;
+	}
+	unsigned int nLoss = m_nAccuracyLoss | m_nDisplayAccuracyLoss;
+	if (!ICCProfileTransform::IsAvailable()) {
+		nLoss |= ICCProfileTransform::ACCURACY_LOSS_NO_LCMS;
+	}
+	return nLoss;
+}
+
+DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid,
+	unsigned int* pnDisplayLoss) const {
 	CSettingsProvider& sp = CSettingsProvider::This();
 	bool bNoRotationOrTrapezoid = fabs(dRotation) <= 1e-6 && pTrapezoid == NULL;
 	// Same conditions as for the high quality SIMD resampling in Resample(), only then the resampler converts to the display
@@ -885,6 +908,10 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	if (!(bHQSIMDResampling || bOneToOne) || !GetProcessingFlag(eProcFlags, PFLAG_DisplayRendering) || !sp.PreciseDisplayColors() || m_bIsThumbnailImage) {
 		return DisplayRenderTransformPtr();
 	}
+	// An empty transform is a failure of lcms2 only if transforms are created at all (not if display color management is
+	// off because lcms2.dll is missing, see ICCProfileTransform::ACCURACY_LOSS_NO_LCMS)
+	const bool bCanRender = CDisplayColorProfile::CanRender();
+	unsigned int nDisplayLoss = 0;
 	DisplayRenderTransformPtr pTransform;
 	if (m_pOrigPixels16 != NULL && m_ePreciseFormat != PRECISE_BGR16) {
 		// The float copy is linear light in the linear working space, the 16 bit working space copy is in the wide gamut
@@ -892,9 +919,18 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 		// before (see UsesPrecisePixels()).
 		pTransform = CDisplayColorProfile::GetRenderTransform((m_ePreciseFormat == PRECISE_LINEAR_FLOAT) ?
 			ICCProfileTransform::GetLinearWorkingProfile() : ICCProfileTransform::GetWideGamutWorkingProfile());
+		if (pTransform == NULL && bCanRender) {
+			nDisplayLoss = ICCProfileTransform::ACCURACY_LOSS_DISPLAY_CONVERSION;
+		}
 	}
 	if (pTransform == NULL) {
 		pTransform = CDisplayColorProfile::GetRenderTransform(m_pICCProfile);
+		if (pTransform == NULL && bCanRender) {
+			nDisplayLoss = ICCProfileTransform::ACCURACY_LOSS_DISPLAY_CONVERSION; // converted in 8 bit when painted
+		}
+	}
+	if (pnDisplayLoss != NULL) {
+		*pnDisplayLoss = nDisplayLoss;
 	}
 	if (bOneToOne && pTransform != NULL && pTransform->IsSRGBToSRGB()) {
 		return DisplayRenderTransformPtr(); // sRGB image at 1:1 on a display treated as sRGB: shown as stored, same result, faster
@@ -1077,7 +1113,8 @@ void* CJPEGImage::GetDIBInternal(CSize fullTargetSize, CSize clippingSize, CPoin
 
 	// Transform to convert the DIB to the display with in the resampler, empty if not (see GetDisplayRenderTransform()).
 	// The DIB must be resampled again if it changed, e.g. when the window moved to another monitor.
-	DisplayRenderTransformPtr pDisplayTransform = GetDisplayRenderTransform(eProcFlags, eResizeType, dRotation, pTrapezoid);
+	// m_nDisplayAccuracyLoss is kept for low quality views (e.g. while zooming), so the warning does not flicker.
+	DisplayRenderTransformPtr pDisplayTransform = GetDisplayRenderTransform(eProcFlags, eResizeType, dRotation, pTrapezoid, &m_nDisplayAccuracyLoss);
 	bool bMustResampleDisplay = pDisplayTransform != m_pDIBRenderTransform;
 
 	// needed to detect if the content of the returned DIB changed

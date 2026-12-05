@@ -105,8 +105,28 @@ CJPEGImage* RawReader::ReadImage(LibRaw &RawProcessor, bool& bOutOfMemory, bool 
 						d[i] = (unsigned char)((s[i] + 128) / 257);
 					}
 				}
-				delete[] pPixels16; // the 16 bit copy is B, G, R only
-				pPixels16 = NULL;
+				// The 16 bit copy is B, G, R: monochrome images (one channel, cameras without color filter array) get the
+				// gray value in all three, as the 8 bit gray pixels (see CJPEGImage). That is the same neutral gray in the
+				// working space, which has the same tone curve.
+				unsigned char* pBGR16 = NULL;
+				if (colors == 1) {
+					int strideBGR16 = Helpers::DoPadding(width * 6, 4);
+					pBGR16 = new(std::nothrow) unsigned char[(size_t)strideBGR16 * height];
+					if (pBGR16 == NULL) {
+						ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
+					} else {
+						for (int y = 0; y < height; y++) {
+							const unsigned short* s = (const unsigned short*)(pPixels16 + (size_t)y * stride16);
+							unsigned short* d = (unsigned short*)(pBGR16 + (size_t)y * strideBGR16);
+							for (int x = 0; x < width; x++, d += 3) {
+								d[0] = d[1] = d[2] = s[x];
+							}
+							memset(d, 0, strideBGR16 - (size_t)width * 6); // padding
+						}
+					}
+				}
+				delete[] pPixels16;
+				pPixels16 = pBGR16;
 			}
 		} else if (RawProcessor.copy_mem_image(pPixelData, stride, 1) != LIBRAW_SUCCESS) {
 			delete[] pPixelData;

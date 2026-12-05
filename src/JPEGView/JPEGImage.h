@@ -310,6 +310,14 @@ public:
 	void SetSourceBitDepth(int nBits) { m_nSourceBitDepth = max(8, nBits); }
 	int GetSourceBitDepth() const { return m_nSourceBitDepth; }
 
+	// Causes of reduced color accuracy with PreciseDisplayColors=true (ICCProfileTransform::EAccuracyLoss bit flags), shown
+	// as red warning on the image and in the About dialog: noted when loading (added by the image loader), when the high
+	// precision copy of the pixels is dropped (out of memory when rotating, mirroring or cropping), and when the floating
+	// point conversion to the display of the last high quality or 1:1 DIB cannot be created (see GetDIB()).
+	// GetAccuracyLoss() returns 0 with PreciseDisplayColors=false.
+	void AddAccuracyLoss(unsigned int nLoss) { m_nAccuracyLoss |= nLoss; }
+	unsigned int GetAccuracyLoss() const;
+
 	// Full size of the current DIB: the size of the whole image as shown, also the parts outside of the window
 	CSize GetFullTargetSize() const { return m_FullTargetSize; }
 
@@ -460,6 +468,8 @@ private:
 	EPreciseFormat m_ePreciseFormat; // format of m_pOrigPixels16
 	ICCProfileTransform::CColorSource m_colorSource; // see SetColorSource()
 	int m_nSourceBitDepth; // see SetSourceBitDepth()
+	unsigned int m_nAccuracyLoss; // see GetAccuracyLoss(): noted when loading and when changing the original pixels
+	unsigned int m_nDisplayAccuracyLoss; // see GetAccuracyLoss(): of the conversion to the display of the last high quality or 1:1 DIB
 	void* m_pEXIFData;
 	CRawMetadata* m_pRawMetadata;
 	int m_nEXIFSize;
@@ -586,7 +596,10 @@ private:
 	// Gets the transform to convert the resampled DIB directly to the display with (passed to Resample()), empty if the DIB
 	// is resampled in the color space of the image. Only for high quality resampling with SIMD and for 1:1 (both without
 	// rotation and trapezoid), PreciseDisplayColors=true and PFLAG_DisplayRendering.
-	DisplayRenderTransformPtr GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid) const;
+	// *pnDisplayLoss is set for these views: ICCProfileTransform::ACCURACY_LOSS_DISPLAY_CONVERSION if lcms2 could not
+	// create the transform (or the one for the working space copy of the pixels), else 0. Unchanged for other views.
+	DisplayRenderTransformPtr GetDisplayRenderTransform(EProcessingFlags eProcFlags, EResizeType eResizeType, double dRotation, const CTrapezoid* pTrapezoid,
+		unsigned int* pnDisplayLoss) const;
 
 	// Resize to given target size. Returns resampled DIB. Used when resizing original pixels.
 	void* InternalResize(void* pixels, int channels, EResizeFilter filter, CSize targetSize, CSize sourceSize);

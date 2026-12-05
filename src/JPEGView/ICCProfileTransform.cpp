@@ -56,6 +56,9 @@ void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int siz
 
 	cmsHPROFILE hInProfile = cmsOpenProfileFromMem(profile, size);
 	if (hInProfile == NULL) {
+		if (KeepEmbeddedColorSpace()) {
+			AddAccuracyLoss(ACCURACY_LOSS_PROFILE_UNUSABLE); // the pixels are shown as sRGB
+		}
 		return NULL; // Invalid profile
 	}
 
@@ -85,6 +88,9 @@ void* ICCProfileTransform::CreateTransform(const void* profile, unsigned int siz
 	}
 	cmsHTRANSFORM transform = cmsCreateTransform(hInProfile, inFormat, sRGBProfile, outFormat, INTENT_RELATIVE_COLORIMETRIC, flags);
 	cmsCloseProfile(hInProfile);
+	if (transform == NULL && KeepEmbeddedColorSpace()) {
+		AddAccuracyLoss(ACCURACY_LOSS_PROFILE_UNUSABLE); // neither kept with the image nor converted: shown as sRGB
+	}
 	return transform;
 }
 
@@ -336,6 +342,8 @@ namespace {
 	thread_local ICCProfilePtr t_capturedProfile;
 	// Color source of the image currently being loaded on this thread, see ICCProfileTransform::SetColorSource()
 	thread_local ICCProfileTransform::CColorSource t_colorSource;
+	// Causes of reduced color accuracy of the image currently being loaded on this thread, see ICCProfileTransform::AddAccuracyLoss()
+	thread_local unsigned int t_nAccuracyLoss = 0;
 
 	CString GetProfileDisplayName(cmsHPROFILE hProfile, const CString& sPath) {
 		wchar_t description[256] = { 0 };
@@ -625,6 +633,7 @@ bool ICCProfileTransform::KeepEmbeddedColorSpace() {
 void ICCProfileTransform::ResetCapturedProfile() {
 	t_capturedProfile.reset();
 	t_colorSource = CColorSource();
+	t_nAccuracyLoss = 0;
 }
 
 void ICCProfileTransform::SetColorSource(EColorSource eSource, const CString& sProfileName, const CString& sDetails) {
@@ -635,6 +644,14 @@ void ICCProfileTransform::SetColorSource(EColorSource eSource, const CString& sP
 
 ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() {
 	return t_colorSource;
+}
+
+void ICCProfileTransform::AddAccuracyLoss(unsigned int nLoss) {
+	t_nAccuracyLoss |= nLoss;
+}
+
+unsigned int ICCProfileTransform::GetAccuracyLoss() {
+	return t_nAccuracyLoss;
 }
 
 ICCProfilePtr ICCProfileTransform::GetCapturedProfile() {
@@ -974,6 +991,7 @@ void* ICCProfileTransform::DoPreciseWideGamutTransform(const void* profile, unsi
 	const bool bFloat = UseLinearFloatWorkingSpace();
 	ICCProfilePtr outProfile = bFloat ? GetLinearProfile() : GetWideGamutProfile();
 	if (outProfile == NULL) {
+		AddAccuracyLoss(ACCURACY_LOSS_WORKING_SPACE_CONVERSION); // the caller converts in 8 bit instead
 		return NULL;
 	}
 	// lcms2 has no float transform from inverted 8 bit CMYK (TYPE_CMYK_8_REV, creating it fails): the values are inverted
@@ -981,6 +999,7 @@ void* ICCProfileTransform::DoPreciseWideGamutTransform(const void* profile, unsi
 	const bool bInvertCMYK = bFloat && format == FORMAT_CMYK_INVERTED;
 	cmsHTRANSFORM transform = CreateToRGBTransform(profile, size, bInvertCMYK ? FORMAT_CMYK : format, outProfile, bFloat ? TO_RGB_FLOAT : TO_RGB_16_BIT);
 	if (transform == NULL) {
+		AddAccuracyLoss(ACCURACY_LOSS_WORKING_SPACE_CONVERSION); // the caller converts in 8 bit instead
 		return NULL;
 	}
 	// B, G, R, or B, G, R, A for Lab with alpha: float with 12 or 16 bytes per pixel (no padding needed), 16 bit with
@@ -989,7 +1008,9 @@ void* ICCProfileTransform::DoPreciseWideGamutTransform(const void* profile, unsi
 	const size_t nPreciseStride = bFloat ? (size_t)width * (bAlpha ? 16 : 12) :
 		(bAlpha ? (size_t)width * 8 : (size_t)Helpers::DoPadding(width * 6, 4));
 	uint8* pPrecise = new(std::nothrow) uint8[nPreciseStride * height];
-	if (pPrecise != NULL) {
+	if (pPrecise == NULL) {
+		AddAccuracyLoss(ACCURACY_LOSS_OUT_OF_MEMORY_LOADING); // the caller converts in 8 bit instead
+	} else {
 		if (!bFloat) {
 			memset(pPrecise, 0, nPreciseStride * height); // padding
 		}
@@ -1054,8 +1075,12 @@ bool ICCProfileTransform::NeedsWorkingSpaceConversion(const ICCProfilePtr& profi
 
 void* ICCProfileTransform::ConvertToWorkingSpace(const ICCProfilePtr& profile, const void* pixels, int width, int height, int nBytesPerPixel, bool bLinearFloat) {
 	ICCProfilePtr workingProfile = bLinearFloat ? GetLinearProfile() : GetWideGamutProfile();
-	if (profile == NULL || profile->empty() || workingProfile == NULL || pixels == NULL || width <= 0 || height <= 0 ||
+	if (profile == NULL || profile->empty() || pixels == NULL || width <= 0 || height <= 0 ||
 		(nBytesPerPixel != 3 && nBytesPerPixel != 4 && nBytesPerPixel != 6)) {
+		return NULL;
+	}
+	if (workingProfile == NULL) {
+		AddAccuracyLoss(ACCURACY_LOSS_WORKING_SPACE_CONVERSION);
 		return NULL;
 	}
 	uint8* pResult = NULL;
@@ -1080,10 +1105,15 @@ void* ICCProfileTransform::ConvertToWorkingSpace(const ICCProfilePtr& profile, c
 		}
 		if (hIn != NULL) cmsCloseProfile(hIn);
 		if (hOut != NULL) cmsCloseProfile(hOut);
-		if (transform != NULL) {
+		if (transform == NULL) {
+			AddAccuracyLoss(ACCURACY_LOSS_WORKING_SPACE_CONVERSION);
+		} else {
 			const size_t nInStride = (size_t)Helpers::DoPadding(width * nBytesPerPixel, 4);
 			const size_t nOutStride = bLinearFloat ? (size_t)width * 12 : (size_t)Helpers::DoPadding(width * 6, 4);
 			pResult = new(std::nothrow) uint8[nOutStride * height];
+			if (pResult == NULL) {
+				AddAccuracyLoss(ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
+			}
 			if (pResult != NULL && !bLinearFloat) {
 				memset(pResult, 0, nOutStride * height); // padding
 				const uint8* pIn = (const uint8*)pixels;
@@ -1856,6 +1886,11 @@ DisplayRenderTransformPtr CDisplayColorProfile::GetRenderTransform(const ICCProf
 	}
 	s_renderTransforms.push_back(std::make_pair(profile, transform));
 	return transform;
+}
+
+bool CDisplayColorProfile::CanRender() {
+	std::lock_guard<std::mutex> lock(s_renderMutex);
+	return s_bRenderStateValid && s_bRenderEnabled;
 }
 
 

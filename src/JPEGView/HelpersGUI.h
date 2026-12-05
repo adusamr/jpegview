@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "Helpers.h"
 #include "JPEGLosslessTransform.h"
 
@@ -47,6 +48,15 @@ namespace HelpersGUI {
 
 	// Draws a text with a black outline to improve readability. nFormat is according to format in GDI DrawText method.
 	void DrawTextBordered(CDC& dc, LPCTSTR sText, const CRect& rect, UINT nFormat);
+
+	// Translated texts of the causes of reduced color accuracy (ICCProfileTransform::EAccuracyLoss bit flags, see
+	// CJPEGImage::GetAccuracyLoss()), e.g. "out of memory while loading", empty if none
+	std::vector<CString> GetAccuracyLossCauses(unsigned int nLoss);
+
+	// The red warning with the causes of reduced color accuracy of the image (PreciseDisplayColors=true, see
+	// CJPEGImage::GetAccuracyLoss()), one line "Reduced color accuracy: <cause>" per cause, at the top right of rect.
+	// Returns the bottom of the drawn text, rect.top if there is none.
+	int DrawAccuracyWarning(CDC& dc, unsigned int nLoss, const CRect& rect);
 
 	// Draws a rectangle with line width 1 pixel, respectively 2 pixels for high resolution DPI (> 196 dpi)
 	void DrawRectangle(CDC & dc, const CRect& rect);

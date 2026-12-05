@@ -314,10 +314,18 @@ static CJPEGImage* ReadCMYKImageWithWIC(LPCWSTR sFileName, int nFrameIndex, cons
 			return NULL;
 		}
 		pDIB = new(std::nothrow) unsigned char[(size_t)Helpers::DoPadding(nWidth * 3, 4) * nHeight];
-		if (pDIB != NULL && b16BitCMYK && bWideGamut && ICCProfileTransform::KeepPrecisePixels() && (double)nWidth * nHeight * 8 <= UINT_MAX) {
+		bool bRead16Bit = pDIB != NULL && b16BitCMYK && bWideGamut && ICCProfileTransform::KeepPrecisePixels();
+		if (bRead16Bit && (double)nWidth * nHeight * 8 > UINT_MAX) {
+			bRead16Bit = false; // converted as 8 bit CMYK below
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_TOO_LARGE_FOR_16_BIT);
+		}
+		if (bRead16Bit) {
 			// 16 bit CMYK with its 16 bit values to the high precision copy of the pixels, the 8 bit pixels rounded from it.
 			// If this fails (e.g. out of memory), it is converted as 8 bit CMYK below.
 			unsigned char* pCMYK16 = new(std::nothrow) unsigned char[(size_t)nWidth * 8 * nHeight];
+			if (pCMYK16 == NULL) {
+				ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
+			}
 			if (pCMYK16 != NULL && SUCCEEDED(pFrame->CopyPixels(NULL, nWidth * 8, nWidth * 8 * nHeight, pCMYK16))) {
 				pPixels16 = ICCProfileTransform::DoPreciseWideGamutTransform(profile.data(), (unsigned int)profile.size(),
 					ICCProfileTransform::FORMAT_CMYK_16, pCMYK16, pDIB, nWidth, nHeight, nWidth * 8);
@@ -403,6 +411,9 @@ static CJPEGImage* ReadHighBitDepthImageWithWIC(LPCWSTR sFileName, int nFrameInd
 			return NULL;
 		}
 		if ((double)nWidth * nHeight > MAX_IMAGE_PIXELS || (double)nWidth * nHeight * nRawBytes > UINT_MAX) {
+			if ((double)nWidth * nHeight <= MAX_IMAGE_PIXELS) {
+				ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_TOO_LARGE_FOR_16_BIT);
+			}
 			return NULL; // GDI+ (or WIC in 8 bit) reads it as before
 		}
 		const size_t nRawStride = (size_t)nWidth * nRawBytes;
@@ -410,7 +421,8 @@ static CJPEGImage* ReadHighBitDepthImageWithWIC(LPCWSTR sFileName, int nFrameInd
 		pBGRA16 = new(std::nothrow) uint8[(size_t)nWidth * nHeight * 8];
 		pBGRA8 = new(std::nothrow) uint8[(size_t)nWidth * nHeight * 4];
 		if (pRaw == NULL || pBGRA16 == NULL || pBGRA8 == NULL) {
-			isOutOfMemory = true;
+			isOutOfMemory = true; // GDI+ reads it with 8 bits
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
 		} else if (SUCCEEDED(pFrame->CopyPixels(NULL, (UINT)nRawStride, (UINT)(nRawStride * nHeight), pRaw))) {
 			// to 16 bit B, G, R, A with straight alpha
 			const uint8* pSource = pRaw;
@@ -550,6 +562,9 @@ static CJPEGImage* ConvertGDIPlusBitmapToJPEGImage(Gdiplus::Bitmap* pBitmap, int
 			if (eSourceFormat == PixelFormat48bppRGB || eSourceFormat == PixelFormat64bppARGB || eSourceFormat == PixelFormat64bppPARGB ||
 				eSourceFormat == PixelFormat16bppGrayScale) {
 				pJPEGImage->SetSourceBitDepth(16);
+				if (ICCProfileTransform::KeepPrecisePixels()) {
+					ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_GDIPLUS_8_BIT);
+				}
 			}
 		}
 		pBitmap->UnlockBits(&bmData);
@@ -573,6 +588,7 @@ static CJPEGImage* ConvertGDIPlusBitmapToJPEGImage(Gdiplus::Bitmap* pBitmap, int
 
 CImageLoadThread::CImageLoadThread(void) : CWorkThread(true) {
 	m_pLastBitmap = NULL;
+	m_bLastBitmapColorManaged = false;
 }
 
 CImageLoadThread::~CImageLoadThread(void) {
@@ -838,6 +854,13 @@ void CImageLoadThread::ProcessRequest(CRequestBase& request) {
 		rq.Image->SetICCProfile(profile);
 		// PreciseDisplayColors=true: profiles that cannot be decoded with tone curves are converted to a working space now
 		rq.Image->CreateWorkingSpacePixelsIfNeeded();
+		// Causes of reduced color accuracy noted by the decoders and by CreateWorkingSpacePixelsIfNeeded() (shown as red
+		// warning with PreciseDisplayColors=true), and GDI+ color management, which converted the image to 8 bit sRGB
+		unsigned int nAccuracyLoss = ICCProfileTransform::GetAccuracyLoss();
+		if (colorSource.Source == ICCProfileTransform::COLOR_SOURCE_GDIPLUS) {
+			nAccuracyLoss |= ICCProfileTransform::ACCURACY_LOSS_GDIPLUS_COLOR_MANAGEMENT;
+		}
+		rq.Image->AddAccuracyLoss(nAccuracyLoss);
 		ICCProfileTransform::ResetCapturedProfile();
 		rq.Image->SetLoadTickCount(Helpers::GetExactTickCount() - dStartTime); 
 		if (!ProcessImageAfterLoad(&rq)) {
@@ -880,6 +903,7 @@ void CImageLoadThread::DeleteCachedGDIBitmap() {
 	}
 	m_pLastBitmap = NULL;
 	m_sLastFileName.Empty();
+	m_bLastBitmapColorManaged = false;
 }
 
 void CImageLoadThread::DeleteCachedWebpDecoder() {
@@ -1560,6 +1584,9 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 	Gdiplus::Bitmap* pBitmap = NULL;
 	if (sFileName == m_sLastFileName) {
 		pBitmap = m_pLastBitmap;
+		if (m_bLastBitmapColorManaged) {
+			ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GDIPLUS); // as for the first frame, see below
+		}
 	} else {
 		DeleteCachedGDIBitmap();
 		m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, UseGDIPlusICM());
@@ -1598,6 +1625,7 @@ void CImageLoadThread::ProcessReadGDIPlusRequest(CRequest * request) {
 				// Let GDI+ convert images with other profiles to sRGB as before (gray profiles are handled as RGB profiles).
 				delete pBitmap;
 				m_pLastBitmap = pBitmap = new Gdiplus::Bitmap(sFileName, TRUE);
+				m_bLastBitmapColorManaged = true;
 				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GDIPLUS);
 			}
 		}
@@ -1678,6 +1706,9 @@ void CImageLoadThread::ProcessReadWICRequest(CRequest* request) {
 			ICCProfileTransform::DeleteTransform(transform);
 			request->Image = new CJPEGImage(nWidth, nHeight, pDIB, NULL, 4, 0, IF_WIC, false, 0, 1, 0);
 			request->Image->SetSourceBitDepth(GetWICBitsPerChannel(sFileName));
+			if (request->Image->GetSourceBitDepth() > 8 && ICCProfileTransform::KeepPrecisePixels()) {
+				ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_WIC_8_BIT);
+			}
 		}
 	} catch (...) {
 		// fatal error in WIC

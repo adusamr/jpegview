@@ -1181,7 +1181,10 @@ bool StillEnoughFree() {
 		}
 		const size_t nStride = (size_t)DoPadding(nWidth * 6, 4);
 		uint8* pBGR48 = new(std::nothrow) uint8[nStride * nHeight];
-		if (pBGR48 != NULL) {
+		if (pBGR48 == NULL) {
+			// the image keeps only its 8 bit pixels
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
+		} else {
 			// the same background as BlendAlpha(), 8 bit values to 16 bit
 			COLORREF nTransparency = CSettingsProvider::This().ColorTransparency();
 			if (nTransparencyMode == Helpers::TP_BLEND_INVERSE) {
@@ -1237,7 +1240,10 @@ bool StillEnoughFree() {
 		}
 		const size_t nStride = (size_t)nWidth * 12;
 		uint8* pBGRF = new(std::nothrow) uint8[nStride * nHeight];
-		if (pBGRF != NULL) {
+		if (pBGRF == NULL) {
+			// the image keeps only its 8 bit pixels
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING);
+		} else {
 			// the same background as BlendAlpha()
 			COLORREF nTransparency = CSettingsProvider::This().ColorTransparency();
 			if (nTransparencyMode == Helpers::TP_BLEND_INVERSE) {

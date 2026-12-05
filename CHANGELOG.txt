@@ -2,6 +2,16 @@ JPEGView Changelog
 ******************
 [Unreleased] TBD
 Changes:
+- PreciseDisplayColors=true: a red warning at the top right of the image (and a line in About JPEGView) tells the
+  cause when the colors are less accurate than this setting gives, e.g. "Reduced color accuracy: out of memory while
+  loading". Before, the image was shown from its 8 bit pixels without notice. Causes: out of memory while loading,
+  rotating, mirroring or cropping (the 16 bit or float copy of the pixels could not be created or was dropped), images
+  too large to read with 16 bits per channel, conversions Little CMS could not create (to the working space or to the
+  display), lcms2.dll not found, animated PNG images with 16 bits per channel (read with 8 bits), images with more
+  than 8 bits per channel read with 8 bits by GDI+ or WIC, images converted to 8 bit sRGB by GDI+ color management
+  (embedded profiles JPEGView cannot apply itself) and embedded profiles that cannot be used.
+- PreciseDisplayColors=true: monochrome camera RAW images (one channel, e.g. cameras without color filter array) keep
+  a 16 bit copy of their pixels like color RAW images. Before, they were shown from their 8 bit pixels.
 - PreciseDisplayColors=true: free rotation, perspective correction and changing the image size (Change size...) are
   not available, like the image adjustments. They resampled the 8 bit pixels into new 8 bit pixels (free rotation and
   perspective correction bicubic, not in linear light) and dropped the 16 bit or float copy of the pixels, so

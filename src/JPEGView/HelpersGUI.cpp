@@ -5,6 +5,7 @@
 #include "ProcessParams.h"
 #include "KeyMap.h"
 #include "SettingsProvider.h"
+#include "ICCProfileTransform.h"
 
 static void AddFlagText(CString& sText, LPCTSTR sFlagText, bool bFlag) {
 	sText += sFlagText;
@@ -215,6 +216,60 @@ namespace HelpersGUI {
 		textRect.OffsetRect(0, -1);
 		dc.SetTextColor(oldColor);
 		dc.DrawText(sText, -1, &textRect, nFormat | DT_NOPREFIX);
+	}
+
+	std::vector<CString> GetAccuracyLossCauses(unsigned int nLoss) {
+		// Reading with 8 bits by GDI+ or WIC only follows from the failed 16 bit reading then (see CImageLoadThread)
+		if (nLoss & (ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING | ICCProfileTransform::ACCURACY_LOSS_TOO_LARGE_FOR_16_BIT)) {
+			nLoss &= ~(unsigned int)(ICCProfileTransform::ACCURACY_LOSS_GDIPLUS_8_BIT | ICCProfileTransform::ACCURACY_LOSS_WIC_8_BIT);
+		}
+		static const struct {
+			unsigned int nFlag;
+			LPCTSTR sText;
+		} causes[] = {
+			{ ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING, _T("out of memory while loading") },
+			{ ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_ROTATING, _T("out of memory while rotating") },
+			{ ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_MIRRORING, _T("out of memory while mirroring") },
+			{ ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_CROPPING, _T("out of memory while cropping") },
+			{ ICCProfileTransform::ACCURACY_LOSS_TOO_LARGE_FOR_16_BIT, _T("image too large to read with 16 bits per channel") },
+			{ ICCProfileTransform::ACCURACY_LOSS_WORKING_SPACE_CONVERSION, _T("Little CMS could not create the conversion to the working space") },
+			{ ICCProfileTransform::ACCURACY_LOSS_DISPLAY_CONVERSION, _T("Little CMS could not create the conversion to the display") },
+			{ ICCProfileTransform::ACCURACY_LOSS_NO_LCMS, _T("lcms2.dll not found") },
+			{ ICCProfileTransform::ACCURACY_LOSS_ANIMATED_PNG, _T("animated PNG images are read with 8 bits per channel") },
+			{ ICCProfileTransform::ACCURACY_LOSS_GDIPLUS_8_BIT, _T("read with 8 bits per channel by GDI+") },
+			{ ICCProfileTransform::ACCURACY_LOSS_WIC_8_BIT, _T("read with 8 bits per channel by WIC") },
+			{ ICCProfileTransform::ACCURACY_LOSS_GDIPLUS_COLOR_MANAGEMENT, _T("converted to 8-bit sRGB by GDI+ color management") },
+			{ ICCProfileTransform::ACCURACY_LOSS_PROFILE_UNUSABLE, _T("the embedded color profile cannot be used") },
+		};
+		std::vector<CString> result;
+		for (size_t i = 0; i < sizeof(causes) / sizeof(causes[0]); i++) {
+			if (nLoss & causes[i].nFlag) {
+				result.push_back(CNLS::GetString(causes[i].sText));
+			}
+		}
+		return result;
+	}
+
+	int DrawAccuracyWarning(CDC& dc, unsigned int nLoss, const CRect& rect) {
+		std::vector<CString> causes = GetAccuracyLossCauses(nLoss);
+		if (causes.empty()) {
+			return rect.top;
+		}
+		CString sWarning;
+		for (size_t i = 0; i < causes.size(); i++) {
+			if (i > 0) {
+				sWarning += _T("\n");
+			}
+			sWarning += CString(CNLS::GetString(_T("Reduced color accuracy"))) + _T(": ") + causes[i];
+		}
+		// height of the wrapped lines (DrawTextBordered() draws within the rectangle shrunk by 1 pixel)
+		CRect rectCalc(rect.left + 1, rect.top, rect.right - 1, rect.top);
+		dc.DrawText(sWarning, -1, &rectCalc, DT_RIGHT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT);
+		CRect rectText(rect.left, rect.top, rect.right, rect.top + rectCalc.Height() + 2);
+		COLORREF oldColor = dc.SetTextColor(RGB(255, 64, 64));
+		DrawTextBordered(dc, sWarning, rectText, DT_RIGHT | DT_WORDBREAK);
+		dc.SetTextColor(oldColor);
+		return rectText.bottom;
 	}
 
 	void DrawRectangle(CDC & dc, const CRect& rect) {

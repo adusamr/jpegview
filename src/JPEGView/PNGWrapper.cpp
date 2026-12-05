@@ -542,6 +542,10 @@ void* PngReader::ReadImage(int& width,
 	height = cache.height;
 	nchannels = cache.channels;
 	has_animation = (cache.frame_count > 1);
+	// PreciseDisplayColors=true: animated PNGs with 16 bits per channel are read with 8 bits (see BeginReading())
+	if (has_animation && cache.bit_depth > 8 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels()) {
+		ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_ANIMATED_PNG);
+	}
 	frame_count = cache.frame_count;
 
 	// https://wiki.mozilla.org/APNG_Specification

@@ -403,6 +403,9 @@ void* JxlReader::ReadImage(int& width,
 	// 16 bit B, G, R, A for the 16 bit copy of the pixels if they stay in their color space (no transform)
 	if (cache.decode16) {
 		uint8_t* pBGRA16 = (ppBGRA16 == NULL || cache.transform != NULL) ? NULL : new(std::nothrow) uint8_t[(size_t)width * height * 8];
+		if (pBGRA16 == NULL && ppBGRA16 != NULL && cache.transform == NULL) {
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING); // 8 bit pixels only
+		}
 		std::vector<uint8_t> pixels8;
 		pixels8.resize(size);
 		const uint16_t* pRGBA16 = (const uint16_t*)pixels.data();

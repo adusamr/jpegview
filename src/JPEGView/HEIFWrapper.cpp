@@ -110,6 +110,9 @@ void * HeifReader::ReadImage(int &width,
 		int nBits = image.get_bits_per_pixel_range(heif_channel_interleaved);
 		const uint32_t nMax = (nBits > 8 && nBits <= 16) ? ((1u << nBits) - 1) : 65535;
 		uint8_t* pBGRA16 = (transform == NULL) ? new(std::nothrow) uint8_t[(size_t)width * height * 8] : NULL;
+		if (pBGRA16 == NULL && transform == NULL) {
+			ICCProfileTransform::AddAccuracyLoss(ICCProfileTransform::ACCURACY_LOSS_OUT_OF_MEMORY_LOADING); // 8 bit pixels only
+		}
 		if (transform != NULL) {
 			rgba8.resize((size_t)width * height * 4);
 		}

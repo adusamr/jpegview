@@ -270,6 +270,20 @@ Flash fired:
 Focal length (mm):	
 Forward mouse button	
 Free rotation, perspective correction and changing the image size are not available with PreciseDisplayColors=true	
+Reduced color accuracy	
+out of memory while loading	
+out of memory while rotating	
+out of memory while mirroring	
+out of memory while cropping	
+image too large to read with 16 bits per channel	
+Little CMS could not create the conversion to the working space	
+Little CMS could not create the conversion to the display	
+lcms2.dll not found	
+animated PNG images are read with 8 bits per channel	
+read with 8 bits per channel by GDI+	
+read with 8 bits per channel by WIC	
+converted to 8-bit sRGB by GDI+ color management	
+the embedded color profile cannot be used	
 Full screen mode	
 Goto first/last image of current folder (using sort order as defined)	
 Goto next image	
