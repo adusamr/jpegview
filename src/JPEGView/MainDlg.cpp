@@ -355,6 +355,7 @@ CMainDlg::CMainDlg(bool bForceFullScreen) {
 	m_pKeyMap = new CKeyMap(); // routine to load the keymap, it's not as simple as just loading one file anymore, but all logic handled by CKeyMap
 	m_pPrintImage = new CPrintImage(sp.PrintMargin(), sp.DefaultPrintWidth());
 	m_pHelpDlg = NULL;
+	m_pAboutDlg = NULL;
 
 	m_eTransparencyMode = sp.TransparencyMode();
 	m_strToast = _T("");
@@ -395,6 +396,7 @@ CMainDlg::~CMainDlg() {
 	delete m_pCropCtl;
 	delete m_pPanelMgr; // this will delete all panel controllers and all panels
 	delete m_pKeyMap;
+	delete m_pAboutDlg; // its window was destroyed with the main window
 
 // DWM api is used for vsync in smooth scrolling implementation
 	if (m_hmodDwmapi) {
@@ -866,6 +868,12 @@ LRESULT CMainDlg::OnPaint(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, B
 	paintDC.BitBlt(0, 0, m_clientRect.Width(), m_clientRect.Height(), dc, 0, 0, SRCCOPY);
 
 	SetCursorForMoveSection();
+
+	// the open About dialog follows the image and the view
+	CAboutDlg* pAboutDlg = GetOpenAboutDlg();
+	if (pAboutDlg != NULL) {
+		pAboutDlg->RequestUpdate();
+	}
 
 	return 0;
 }
@@ -1459,6 +1467,8 @@ LRESULT CMainDlg::OnKeyDown(UINT /*uMsg*/, WPARAM wParam, LPARAM lParam, BOOL& /
 	bool bHandled = false;
 	if (wParam == VK_ESCAPE && CloseHelpDlg()) {
 		bHandled = true;
+	} else if (wParam == VK_ESCAPE && CloseAboutDlg()) {
+		bHandled = true;
 	} else if (wParam == VK_ESCAPE && m_pCropCtl->IsCropping()) {
 		bHandled = true;
 		m_pCropCtl->AbortCropping();
@@ -2036,6 +2046,21 @@ bool CMainDlg::CloseHelpDlg() {
 		m_pHelpDlg->DestroyDialog();
 		delete m_pHelpDlg;
 		m_pHelpDlg = NULL;
+		return true;
+	}
+	return false;
+}
+
+CAboutDlg* CMainDlg::GetOpenAboutDlg() {
+	// the dialog destroys its window when closed, ATL sets m_hWnd to NULL then
+	return (m_pAboutDlg != NULL && m_pAboutDlg->m_hWnd != NULL) ? m_pAboutDlg : NULL;
+}
+
+bool CMainDlg::CloseAboutDlg() {
+	// only the window is destroyed: the object is deleted when the dialog is opened again or with the main window, not
+	// while one of its message handlers may run (e.g. a link opened by ShellExecute(), which can dispatch messages)
+	if (GetOpenAboutDlg() != NULL) {
+		m_pAboutDlg->DestroyWindow();
 		return true;
 	}
 	return false;
@@ -2825,12 +2850,14 @@ void CMainDlg::ExecuteCommand(int nCommand) {
 			CParameterDB::This().RestoreParamDB(m_hWnd);
 			break;
 		case IDM_ABOUT:
-			{
-				MouseOn();
-				HMODULE hMod = ::LoadLibrary(_T("RICHED32.DLL"));
-				CAboutDlg dlgAbout(m_pCurrentImage, (m_pCurrentImage != NULL) ? CurrentFileName(false) : NULL);
-				dlgAbout.DoModal();
-				::FreeLibrary(hMod);
+			MouseOn();
+			if (GetOpenAboutDlg() != NULL) {
+				m_pAboutDlg->SetActiveWindow(); // already open
+			} else {
+				delete m_pAboutDlg;
+				m_pAboutDlg = new CAboutDlg(this);
+				m_pAboutDlg->Create(m_hWnd);
+				m_pAboutDlg->ShowWindow(SW_SHOWNORMAL);
 			}
 			break;
 		case IDM_EXIT:
@@ -4985,6 +5012,7 @@ void CMainDlg::AnimateTransition() {
 }
 
 void CMainDlg::CleanupAndTerminate() {
+	CloseAboutDlg(); // it shows the current image, which is deleted with the JPEG provider
 	SaveBookmark();
 	CSettingsProvider::This().SaveCustomSettings();
 	StopMovieMode();

@@ -2,6 +2,9 @@ JPEGView Changelog
 ******************
 [Unreleased] TBD
 Changes:
+- About JPEGView no longer blocks the main window: the main window can be used while it is open, and its colors
+  section follows the image and the view shown (another image, zoom, high or low quality view, display profile).
+  Esc in the main window closes it first.
 - PreciseDisplayColors=true: a red warning at the top right of the image (and a line in About JPEGView) tells the
   cause when the colors are less accurate than this setting gives, e.g. "Reduced color accuracy: out of memory while
   loading". Before, the image was shown from its 8 bit pixels without notice. Causes: out of memory while loading,

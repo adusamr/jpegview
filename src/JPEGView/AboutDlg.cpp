@@ -5,6 +5,7 @@
 #include "Helpers.h"
 #include "HelpersGUI.h"
 #include "JPEGImage.h"
+#include "MainDlg.h"
 #include "ICCProfileTransform.h"
 #include "Shlwapi.h" // PathFindExtension()
 
@@ -187,8 +188,9 @@ static CString GetProcessingText(CJPEGImage* pImage, const CDisplayRenderTransfo
 // floating point with PreciseDisplayColors=true, see SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in
 // 8 bit when painted), how the colors of the current view are calculated (see GetProcessingText()) and the causes of
 // reduced color accuracy.
-// sFileName: file name of the image (for the archive type of images in archives), can be NULL.
-static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
+// sFileName: file name of the image (for the archive type of images in archives), can be NULL. sFileSize: the file
+// size text (see GetFileSizeText()), empty if not shown.
+static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName, const CString& sFileSize) {
 	CSettingsProvider& sp = CSettingsProvider::This();
 	CString sText;
 	const CDisplayRenderTransform* pTransform = NULL;
@@ -200,7 +202,6 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 
 	if (pImage != NULL) {
 		sText += _T("\n");
-		CString sFileSize = pImage->IsClipboardImage() ? CString() : GetFileSizeText(sFileName);
 		if (!sFileSize.IsEmpty()) {
 			AddLine(sText, _T("File size"), sFileSize);
 		}
@@ -401,11 +402,40 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 // CAboutDlg
 //////////////////////////////////////////////////////////////////////////////////////////////
 
-CAboutDlg::CAboutDlg(CJPEGImage* pCurrentImage, LPCTSTR sFileName) {
-	m_sDisplayColors = GetDisplayColorsText(pCurrentImage, sFileName);
+CAboutDlg::CAboutDlg(CMainDlg* pMainDlg) : m_richEdit(this, 1), m_btnClose(this, 1) {
+	m_pMainDlg = pMainDlg;
+	m_hRichEditModule = ::LoadLibrary(_T("RICHED32.DLL"));
+	m_bUpdatePending = false;
+	m_pFileSizeImage = NULL;
 }
 
 CAboutDlg::~CAboutDlg(void) {
+	if (m_hRichEditModule != NULL) {
+		::FreeLibrary(m_hRichEditModule);
+	}
+}
+
+void CAboutDlg::RequestUpdate() {
+	if (m_hWnd != NULL && !m_bUpdatePending) {
+		m_bUpdatePending = true;
+		SetTimer(UPDATE_TIMER_ID, UPDATE_DELAY_MS);
+	}
+}
+
+void CAboutDlg::UpdateDisplayColors() {
+	CJPEGImage* pImage = m_pMainDlg->GetCurrentImage();
+	LPCTSTR sFileName = (pImage != NULL) ? m_pMainDlg->CurrentFileName(false) : NULL;
+	CString sFileNameKey = (sFileName != NULL) ? sFileName : _T("");
+	if (pImage != m_pFileSizeImage || sFileNameKey != m_sFileSizeFileName) {
+		m_pFileSizeImage = pImage;
+		m_sFileSizeFileName = sFileNameKey;
+		m_sFileSize = (pImage == NULL || pImage->IsClipboardImage()) ? CString() : GetFileSizeText(sFileName);
+	}
+	CString sText = GetDisplayColorsText(pImage, sFileName, m_sFileSize);
+	if (sText != m_sDisplayColors) {
+		m_sDisplayColors = sText;
+		m_lblDisplayColors.SetWindowText(m_sDisplayColors);
+	}
 }
 
 LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL& /*bHandled*/) {
@@ -427,8 +457,8 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 	m_lblSIMD.Attach(GetDlgItem(IDC_SIMDMODE));
 	m_lblNumCores.Attach(GetDlgItem(IDC_NUMCORES));
 	m_lblDisplayColors.Attach(GetDlgItem(IDC_DISPLAYCOLORS));
-	m_richEdit.Attach(GetDlgItem(IDC_LICENSE));
-	m_btnClose.Attach(GetDlgItem(IDC_CLOSE));
+	m_richEdit.SubclassWindow(GetDlgItem(IDC_LICENSE));
+	m_btnClose.SubclassWindow(GetDlgItem(IDC_CLOSE));
 	m_lblIcon.Attach(GetDlgItem(IDC_ICONJPEGVIEW));
 
 	m_lblVersion.SetWindowText(CString(_T("JPEGView ")) + JPEGVIEW_VERSION);
@@ -439,7 +469,7 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 	_sntprintf_s(sNumCores, 16, 16, _T("%d"), CSettingsProvider::This().NumberOfCoresToUse());
 	_sntprintf_s(sNumCoresTotal, 16, 16, _T("%d"), Helpers::NumConcurrentThreads());
 	m_lblNumCores.SetWindowText(CString(CNLS::GetString(_T("Number of CPU cores used"))) + _T(": ") + sNumCores + _T(" / ") + sNumCoresTotal);
-	m_lblDisplayColors.SetWindowText(m_sDisplayColors);
+	UpdateDisplayColors();
 	m_btnClose.SetWindowText(CNLS::GetString(_T("Close")));
 
 	m_richEdit.SetBackgroundColor(::GetSysColor(COLOR_3DFACE));
@@ -486,12 +516,51 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 }
 
 LRESULT CAboutDlg::OnCloseDialog(WORD /*wNotifyCode*/, WORD wID, HWND /*hWndCtl*/, BOOL& /*bHandled*/) {
-	EndDialog(IDCANCEL);
+	DestroyWindow(); // the main window deletes the object (see CMainDlg::CloseAboutDlg())
 	return 0;
 }
 
 LRESULT CAboutDlg::OnClose(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, BOOL& /*bHandled*/) {
-	EndDialog(IDCANCEL);
+	DestroyWindow();
+	return 0;
+}
+
+LRESULT CAboutDlg::OnTimer(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled) {
+	if (wParam != UPDATE_TIMER_ID) {
+		bHandled = FALSE;
+		return 0;
+	}
+	KillTimer(UPDATE_TIMER_ID);
+	m_bUpdatePending = false;
+	UpdateDisplayColors();
+	return 0;
+}
+
+LRESULT CAboutDlg::OnControlKeyDown(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled) {
+	switch (wParam) {
+		case VK_ESCAPE:
+		case VK_RETURN:
+			// closed after this message, not while the control handles it
+			PostMessage(WM_CLOSE);
+			return 0;
+		case VK_TAB:
+			{
+				HWND hNext = GetNextDlgTabItem(::GetFocus(), (::GetKeyState(VK_SHIFT) & 0x8000) != 0);
+				if (hNext != NULL) {
+					::SetFocus(hNext);
+				}
+			}
+			return 0;
+	}
+	bHandled = FALSE;
+	return 0;
+}
+
+LRESULT CAboutDlg::OnControlChar(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled) {
+	// the characters of the keys handled in OnControlKeyDown()
+	if (wParam != VK_ESCAPE && wParam != VK_RETURN && wParam != VK_TAB) {
+		bHandled = FALSE;
+	}
 	return 0;
 }
 

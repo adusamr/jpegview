@@ -30,6 +30,7 @@ class CDirectoryWatcher;
 class CUserCommand;
 class CPrintImage;
 class CHelpDlg;
+class CAboutDlg;
 class CDisplayColorDIBCache;
 
 enum EMouseEvent;
@@ -344,6 +345,7 @@ private:
 	CKeyMap* m_pKeyMap;
 	CPrintImage* m_pPrintImage;
 	CHelpDlg* m_pHelpDlg;
+	CAboutDlg* m_pAboutDlg; // modeless About dialog, NULL or destroyed if not open (see GetOpenAboutDlg())
 	Helpers::ETransitionEffect m_eTransitionEffect;
 	int m_nTransitionTime;
 	DWORD m_nLastSlideShowImageTickCount;
@@ -399,6 +401,8 @@ private:
 	void CleanupAndTerminate();
 	void InvalidateHelpDlg();
 	bool CloseHelpDlg();
+	CAboutDlg* GetOpenAboutDlg();
+	bool CloseAboutDlg();
 	LONG SetCurrentWindowStyle();
 	// this is for animated GIFs
 	void StartAnimation();
