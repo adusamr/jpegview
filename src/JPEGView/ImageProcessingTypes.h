@@ -15,7 +15,6 @@ typedef signed int int32;
 typedef unsigned int uint32;
 
 enum EFilterType {
-	Filter_Downsampling_None,
 	Filter_Downsampling_Hermite,
 	Filter_Downsampling_Mitchell,
 	Filter_Downsampling_Catrom,

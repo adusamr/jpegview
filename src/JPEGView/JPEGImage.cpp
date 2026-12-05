@@ -617,8 +617,7 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 	// The 16 bit copy in the wide gamut working space is decoded with the sRGB tone curve, not with the image profile's curves
 	const CToneCurveLUT* pDisplayToneCurves = (bPrecisePixels && m_ePreciseFormat == PRECISE_WORKING_SPACE_BGR16) ? NULL : m_pToneCurveLUT.get();
 
-	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) &&
-		!(eResizeType == NoResize) && (filter>0)) {
+	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && !(eResizeType == NoResize)) {
 		// For strong downscaling, the cached half size image can be used as source (IntermediateDownsampling=true:
 		// nearly the same result, faster when resampling the same image again, see GetHalfSizeSource())
 		CSize sourceSize(m_nOrigWidth, m_nOrigHeight);
@@ -913,7 +912,7 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	bool bNoRotationOrTrapezoid = fabs(dRotation) <= 1e-6 && pTrapezoid == NULL;
 	// Same conditions as for the high quality SIMD resampling in Resample(), only then the resampler converts to the display
 	bool bHQSIMDResampling = GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && eResizeType != NoResize &&
-		sp.DownsamplingFilter() > 0 && SupportsSIMD(sp.AlgorithmImplementation()) && bNoRotationOrTrapezoid;
+		SupportsSIMD(sp.AlgorithmImplementation()) && bNoRotationOrTrapezoid;
 	// 1:1: the pixels are copied and converted with the same transform (CBasicProcessing::CopyToDisplay()), whatever the
 	// resampling quality, so the colors do not change while panning with low quality
 	bool bOneToOne = eResizeType == NoResize && bNoRotationOrTrapezoid;
@@ -946,8 +945,7 @@ CJPEGImage::EViewKind CJPEGImage::GetViewKind() const {
 	if (bNoResize) {
 		return (fabs(m_dRotationLQ) > 1e-3) ? VIEW_NOT_HIGH_QUALITY : VIEW_ONE_TO_ONE;
 	}
-	bool bHighQuality = GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) && CSettingsProvider::This().DownsamplingFilter() > 0;
-	return bHighQuality ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
+	return GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
 }
 
 float CJPEGImage::IsNightShot() const {

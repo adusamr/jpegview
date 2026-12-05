@@ -165,9 +165,6 @@ CSettingsProvider::CSettingsProvider(void) {
 	else if (sDownSampling.CompareNoCase(_T("BestQuality")) == 0) {
 		m_eDownsamplingFilter = Filter_Downsampling_Best_Quality;
 	}
-	else if (sDownSampling.CompareNoCase(_T("None")) == 0) {
-		m_eDownsamplingFilter = Filter_Downsampling_None;
-	}
 	else if (sDownSampling.CompareNoCase(_T("Hermite")) == 0) {
 		m_eDownsamplingFilter = Filter_Downsampling_Hermite;
 	}
@@ -181,6 +178,7 @@ CSettingsProvider::CSettingsProvider(void) {
 		m_eDownsamplingFilter = Filter_Downsampling_Lanczos2;
 	}
 	else {
+		// also the former value "None": high quality resampling is turned off with HighQualityResampling=false
 		m_eDownsamplingFilter = Filter_Downsampling_Catrom;
 	}
 

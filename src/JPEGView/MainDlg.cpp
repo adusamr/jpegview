@@ -733,9 +733,7 @@ LRESULT CMainDlg::OnPaint(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, B
     		else if (cpu == Helpers::CPU_AVX2)
     			swprintf(sCPU,64,TEXT("%s"), TEXT("AVX2 (256 bit)"));
     
-    		if (filter == Filter_Downsampling_None)
-    			swprintf(sFilter,64,TEXT("%s"), TEXT("None"));
-    		else if (filter == Filter_Downsampling_Hermite)
+    		if (filter == Filter_Downsampling_Hermite)
     			swprintf(sFilter,64,TEXT("%s"), TEXT("Hermite"));
     		else if (filter == Filter_Downsampling_Catrom)
     			swprintf(sFilter,64,TEXT("%s"), TEXT("Catrom"));
@@ -743,6 +741,12 @@ LRESULT CMainDlg::OnPaint(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, B
     			swprintf(sFilter,64,TEXT("%s"), TEXT("Mitchell"));
     		else if (filter == Filter_Downsampling_Lanczos2)
     			swprintf(sFilter,64,TEXT("%s"), TEXT("Lanczos2"));
+    		else if (filter == Filter_Downsampling_Best_Quality)
+    			swprintf(sFilter,64,TEXT("%s"), TEXT("BestQuality"));
+    		else if (filter == Filter_Downsampling_No_Aliasing)
+    			swprintf(sFilter,64,TEXT("%s"), TEXT("NoAliasing"));
+    		else
+    			swprintf(sFilter,64,TEXT("%s"), TEXT("Narrow"));
     
     		unsigned int iRealWidth = unsigned int (m_dZoom * (m_pCurrentImage->OrigWidth()));
     		unsigned int iRealHeight = unsigned int (m_dZoom * (m_pCurrentImage->OrigHeight()));

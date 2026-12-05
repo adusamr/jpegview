@@ -81,6 +81,12 @@ Changes:
   profile, so these images are shown as stored on a display treated as sRGB. JPEG XL images with an sRGB color
   encoding (also gray with the sRGB tone curve) are therefore not converted with the sRGB ICC profile libjxl makes
   from it anymore (shown as embedded ICC profile "sRGB" before; same pixels at 100% in the test).
+- DownSamplingFilter=None was removed: high quality resampling is turned off with HighQualityResampling=false, the
+  starting value of a setting that can also be toggled while JPEGView runs and is saved with the parameters of an
+  image and with the default parameters. None turned high quality resampling off for upscaling too, and toggling
+  resampling on had no effect with it. A DownSamplingFilter=None still in an INI file is read like an unknown value,
+  i.e. as Catrom (the default). The comment in JPEGView.ini named the filter "Laczos2", which also gave Catrom: it is
+  "Lanczos2".
 
 [26.12.0] 2026-12-01
 New features:
