@@ -183,10 +183,10 @@ static CString GetProcessingText(CJPEGImage* pImage, const CDisplayRenderTransfo
 
 // What JPEGView knows about the colors of the current image and how it converts them to the display: the settings for
 // it, the file size and the dimensions, the color source of the image (see ICCProfileTransform::EColorSource), its
-// profile, how the current view decodes the pixels to linear light, the display profile, how the pixels are converted
-// to the display (matrix/TRC fast path or Little CMS in floating point with PreciseDisplayColors=true, see
-// SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in 8 bit when painted), how the colors of the current
-// view are calculated (see GetProcessingText()) and the causes of reduced color accuracy.
+// profile, the display profile, how the pixels are converted to the display (matrix/TRC fast path or Little CMS in
+// floating point with PreciseDisplayColors=true, see SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in
+// 8 bit when painted), how the colors of the current view are calculated (see GetProcessingText()) and the causes of
+// reduced color accuracy.
 // sFileName: file name of the image (for the archive type of images in archives), can be NULL.
 static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 	CSettingsProvider& sp = CSettingsProvider::This();
@@ -309,36 +309,6 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 			AddLine(sText, _T("Image profile name"), ICCProfileTransform::GetProfileName(profile));
 			AddLine(sText, _T("Image profile type"), sType);
 		}
-
-		// Image tone curve decoding: the resampler and the 1:1 conversion to the display decode the pixels to linear light
-		CJPEGImage::EViewKind eView = pImage->GetViewKind();
-		CString sDecoding;
-		if (pTransform != NULL) {
-			if (pImage->DIBUsesPrecisePixels()) {
-				if (pImage->GetPreciseFormat() == CJPEGImage::PRECISE_LINEAR_FLOAT) {
-					// CMYK and Lab images, or an image profile with lookup tables (or tone curves that cannot be inverted),
-					// with LinearFloatWorkingSpace=true
-					sDecoding = CNLS::GetString(_T("converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)"));
-				} else if (pImage->GetPreciseFormat() == CJPEGImage::PRECISE_WORKING_SPACE_BGR16) {
-					// image profile with lookup tables (or tone curves that cannot be inverted), LinearFloatWorkingSpace=false
-					sDecoding = CNLS::GetString(_T("converted to 16-bit Rec.2020 working space by Little CMS when loaded, sRGB table (16 bit)"));
-				} else {
-					sDecoding = CNLS::GetString(pImage->HasProfileToneCurve() ? _T("table from the tone curves of the image profile (16 bit)") : _T("sRGB table (16 bit)"));
-				}
-			} else if (pTransform->IsEncodeSRGB()) {
-				sDecoding = CNLS::GetString(_T("sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)"));
-			} else if (pImage->HasProfileToneCurve()) {
-				sDecoding = CNLS::GetString(_T("table from the tone curves of the image profile"));
-			} else {
-				sDecoding = CNLS::GetString(_T("sRGB table (8 bit)"));
-			}
-		} else if (eView == CJPEGImage::VIEW_HIGH_QUALITY) {
-			// resampled in linear light, encoded again with the 12 bit table of the resampler
-			sDecoding = CNLS::GetString(pImage->HasProfileToneCurve() ? _T("table from the tone curves of the image profile") : _T("sRGB table (8 bit)"));
-		} else {
-			sDecoding = CNLS::GetString(bPaintConversion ? _T("none, converted in 8 bit when painted") : _T("none, the pixels are shown as stored"));
-		}
-		AddLine(sText, _T("Image tone curve decoding"), sDecoding);
 
 		// image converted to the Rec.2020 working space when loaded (for GetProcessingText())
 		bWorkingSpace = sp.UseImageColorProfiles() && ICCProfileTransform::IsAvailable() &&

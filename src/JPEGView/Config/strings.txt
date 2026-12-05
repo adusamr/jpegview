@@ -167,16 +167,6 @@ matrix/TRC, other tone curve
 lookup tables	
 Image profile name	
 Image profile type	
-sRGB table (16 bit)	
-table from the tone curves of the image profile (16 bit)	
-converted to linear Rec.2020 by Little CMS in float when loaded (32-bit float)	
-converted to 16-bit Rec.2020 working space by Little CMS when loaded, sRGB table (16 bit)	
-sRGB table (image profile has lookup tables: resampled as if sRGB-encoded)	
-table from the tone curves of the image profile	
-sRGB table (8 bit)	
-none, converted in 8 bit when painted	
-none, the pixels are shown as stored	
-Image tone curve decoding	
 Current color management processing	
 Image dimensions	
 Rendered dimensions	
