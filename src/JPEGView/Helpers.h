@@ -10,8 +10,7 @@ namespace Helpers {
 	// Capabilities of CPU, higher capabilities include the others
 	enum CPUType {
 		CPU_Unknown,
-		CPU_Generic, // no SIMD, only detected in 32 bit builds on very old CPUs: no high quality resampling
-		CPU_MMX,
+		CPU_Generic, // no SSE2, only detected in 32 bit builds on very old CPUs: no high quality resampling
 		CPU_SSE,
 		CPU_AVX2
 		// add higher capabilities at the end!
@@ -249,7 +248,7 @@ namespace Helpers {
 	// Inverse of ConvertTransitionEffectFromString
 	LPCTSTR ConvertTransitionEffectToString(ETransitionEffect effect);
 
-	// Tests if the CPU supports AVX2, SSE, MMX(2)
+	// Tests if the CPU supports AVX2 or SSE2 (CPU_SSE)
 	CPUType ProbeCPU(void);
 
 	// Get number of cores per physical processor, not counting hyperthreading

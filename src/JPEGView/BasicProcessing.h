@@ -13,7 +13,6 @@ public:
 	// SIMD architecture register width
 	enum SIMDArchitecture
 	{
-		MMX, // 64 bit
 		SSE, // 128 bit
 		AVX2 // 256 bit
 	};
@@ -219,7 +218,7 @@ public:
 	// Notice that the returned image is always 32 bpp!
 	// dSharpen: Amount of sharping to apply in [0, 1].
 	// eFilter: Filter to apply. Note that the filter type can only be one of the downsampling filter types.
-	// simd: AVX2 or SSE (MMX runs the SSE code)
+	// simd: AVX2 or SSE
 	// See PointSample() for other parameters
 	// Returns a 32 bpp BGRA DIB of size 'clippedTargetSize'
 	// pDisplayTransform: if not NULL (AVX2 and SSE only), the filtered linear light values are converted with it directly

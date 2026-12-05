@@ -349,26 +349,8 @@ CPUType ProbeCPU(void) {
 		}
 		if ((FeatureMask & (1 << 26)) != 0) {
 			cpuType = CPU_SSE; // this means SSE2
-		} else if ((FeatureMask & (1 << 25)) != 0) {
-			cpuType = CPU_MMX; // yes, we need SSE as the pmax/pmin stuff was coming with the PIII and SSE
-		} else {
-			// last chance - check if AMD and if yes, test for AMD MMX extensions that also implement pmax/pmin
-			_asm {
-				mov eax, 0
-				cpuid
-				cmp ebx, 0x68747541 // is AMD processor?
-				jne GiveUp
-				mov eax, 0x80000001
-				cpuid
-				mov FeatureMask, edx
-GiveUp:
-				mov FeatureMask, 0
-			}
-			if ((FeatureMask & (1 << 22)) != 0) {
-				cpuType = CPU_MMX; // extended AMD MMX instructions
-			}
 		}
-		
+		// else no SIMD: the high quality resampling needs SSE2 (the MMX implementation was removed)
 	} __except ( EXCEPTION_EXECUTE_HANDLER ) {
 		// even CPUID is not supported, use generic code
 		return cpuType;

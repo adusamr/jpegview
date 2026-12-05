@@ -27,9 +27,9 @@ static TCHAR s_TimingInfo[256];
 // Processing images stripwise on thread pool
 /////////////////////////////////////////////////////////////////////////////////////////////
 
-static void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
+static void* SampleDown_HQ_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pIJLPixels, int nChannels, double dSharpen,
-	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+	EFilterType eFilter, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
 	const CToneCurveLUT* pToneCurve);
 
 // AVX2: resamples one slice of the target image (down- and upsampling), see the implementation
@@ -37,8 +37,8 @@ static bool SampleSlice_HQ_AVX(CSize fullTargetSize, CPoint fullTargetOffset, CS
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter, uint8* pTarget,
 	const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve);
 
-static void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-	CSize sourceSize, const void* pIJLPixels, int nChannels, bool bSSE,
+static void* SampleUp_HQ_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
+	CSize sourceSize, const void* pIJLPixels, int nChannels,
 	uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform, const CToneCurveLUT* pToneCurve);
 
 static void* ApplyLDC32bpp_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize dibSize,
@@ -92,7 +92,7 @@ public:
 	// AVX2: the whole slice in one pass (source lines are converted only once, see SampleSlice_HQ_AVX)
 	virtual bool ProcessSlice(int offsetY, int sizeY) {
 		if (SIMD != CBasicProcessing::AVX2) {
-			// the SSE/MMX path is kept unchanged and processes the slice strip by strip
+			// the SSE path is kept unchanged and processes the slice strip by strip
 			return CProcessingRequest::ProcessSlice(offsetY, sizeY);
 		}
 		CDenormalsOff denormalsOff;
@@ -104,22 +104,22 @@ public:
 			(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 	}
 
-	// SSE/MMX only
+	// SSE only
 	virtual bool ProcessStrip(int offsetY, int sizeY) {
 		if (Filter == Filter_Upsampling_Bicubic) {
-			return NULL != SampleUp_HQ_MMX_SSE_Core(FullTargetSize,
+			return NULL != SampleUp_HQ_SSE_Core(FullTargetSize,
 				CPoint(FullTargetOffset.x, FullTargetOffset.y + offsetY),
 				CSize(ClippedTargetSize.cx, sizeY),
 				SourceSize, SourcePixels,
-				Channels, SIMD == CBasicProcessing::SSE,
+				Channels,
 				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 		} else
-			return NULL != SampleDown_HQ_MMX_SSE_Core(FullTargetSize,
+			return NULL != SampleDown_HQ_SSE_Core(FullTargetSize,
 				CPoint(FullTargetOffset.x, FullTargetOffset.y + offsetY),
 				CSize(ClippedTargetSize.cx, sizeY),
 				SourceSize, SourcePixels,
 				Channels, Sharpen,
-				Filter, SIMD == CBasicProcessing::SSE,
+				Filter,
 				(uint8*)TargetPixels + (size_t)ClippedTargetSize.cx * 4 * offsetY, DisplayTransform, ToneCurve);
 	}
 
@@ -2000,7 +2000,7 @@ int16* CBasicProcessing::GaussFilter16bpp1Channel(CSize fullSize, CPoint offset,
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////
-// High quality downsampling (Helpers for SSE and MMX implementation)
+// High quality downsampling (Helpers for SSE implementation)
 /////////////////////////////////////////////////////////////////////////////////////////////
 
 // Rotates a line of 'simdPixelsPerRegister' pixels from source to targt
@@ -2472,173 +2472,12 @@ FilterKernelLoop:
 #endif
 
 /////////////////////////////////////////////////////////////////////////////////////////////
-// High quality filtering (MMX implementation)
-/////////////////////////////////////////////////////////////////////////////////////////////
-
-#ifdef _WIN64
-// Not used in 64 bit - uses always SSE version for 64 bit
-static CXMMImage* ApplyFilter_MMX(int nSourceHeight, int nTargetHeight, int nWidth,
-	int nStartY_FP, int nStartX, int nIncrementY_FP,
-	const XMMFilterKernelBlock& filter,
-	int nFilterOffset, const CXMMImage* pSourceImg) {
-	return NULL;
-}
-#else
-// Apply filter in y direction in MMX
-static CXMMImage* ApplyFilter_MMX(int nSourceHeight, int nTargetHeight, int nWidth,
-								  int nStartY_FP, int nStartX, int nIncrementY_FP,
-								  const XMMFilterKernelBlock& filter,
-								  int nFilterOffset, const CXMMImage* pSourceImg) {
-
-	int nStartXAligned = nStartX & ~7;
-	int nEndXAligned = (nStartX + nWidth + 7) & ~7;
-	CXMMImage* tempImage = new CXMMImage(nEndXAligned - nStartXAligned, nTargetHeight, 8);
-	if (tempImage->AlignedPtr() == NULL) {
-		delete tempImage;
-		return NULL;
-	}
-	int16* pDest = (int16*) tempImage->AlignedPtr();
-
-	int nCurY = nStartY_FP;
-	int nChannelLenBytes = pSourceImg->GetPaddedWidth()*2;
-	int nRowLenBytes = nChannelLenBytes*3;
-	int nLoopY = 0;
-	int nLoopXStart = (nEndXAligned - nStartXAligned)/8;
-	int nLoopX = nLoopXStart;
-	const uint8* pSourceStart = (const uint8*)pSourceImg->AlignedPtr() + nStartXAligned*2;
-	void* pKernelIndexStart = &(filter.Indices[0]);
-	int   nFilterLen;
-	void* pFilterStart;
-	int nSaveESI;
-	DECLARE_ALIGNED_DQWORD(pFPONE, 16383 - 42);
-
-	_asm {
-		mov ebx, pFPONE
-		movq mm0, [ebx] // this value remains in mm0, it represents 1.0 in fixed point format
-		mov edi, pDest
-		
-startYLoop:
-		mov eax, nCurY
-		shr eax, 16        // integer part of Y
-
-		mov ebx, nLoopY
-		add ebx, nFilterOffset
-		mov ecx, pKernelIndexStart
-		mov ecx, [ecx + 4*ebx] // now the address of the XMM filter kernel to use is in ecx
-		mov ebx, [ecx] // filter length is in ebx
-		mov edx, [ecx + 4] // filter offset is in edx
-		add ecx, 16  // ecx now on first filter element
-
-		sub eax, edx      // subtract the filter offset
-		mul nRowLenBytes
-		add eax, pSourceStart // source start in eax
-
-		// For the row loop, the following register allocations are done.
-		// These registers are not touched in the pixel loop.
-		// EDX: Length of one row per channel, fixed
-		// ESI: Source pixel ptr for row loop
-		// EDI: Target pixel ptr for row loop
-		mov edx, nChannelLenBytes
-		mov esi, eax
-		mov nFilterLen, ebx
-		mov pFilterStart, ecx
-
-startXLoop:
-		// For the pixel loop, the following register allocations are done.
-		// EAX: Source pixel ptr, incremented
-		// EBX: Filter length, decremented
-		// ECX: Filter kernel ptr, incremented
-
-		mov    nSaveESI, esi
-		mov    esi, 2
-
-Loop8Pixels:
-		// pixel loop init, eight pixels are calculated with SSE
-		pxor   mm4, mm4   // filter sum R
-		pxor   mm5, mm5   // filter sum G
-		pxor   mm6, mm6   // filter sum B
-
-FilterKernelLoop:
-		movq   mm7, [ecx]  // load kernel element
-		movq   mm2, [eax]  // the pixel data RED channel
-		paddw  mm2, mm2
-		pmulhw mm2, mm7
-		paddw  mm2, mm2
-		paddsw mm4, mm2
-		add    eax, edx
-		movq   mm3, [eax]  // the pixel data GREEN channel
-		paddw  mm3, mm3
-		pmulhw mm3, mm7
-		paddw  mm3, mm3
-		paddsw mm5, mm3
-		add    eax, edx
-		movq   mm2, [eax]  // the pixel data BLUE channel
-		paddw  mm2, mm2
-		pmulhw mm2, mm7
-		paddw  mm2, mm2
-		paddsw mm6, mm2
-		add    eax, edx
-		add    ecx, 16      // next kernel element
-		sub    ebx, 1
-		jnz    FilterKernelLoop
-
-		// min-max to 0, 16383-42
-		pminsw mm4, mm0
-		pminsw mm5, mm0
-		pminsw mm6, mm0
-		pxor   mm1, mm1
-		pmaxsw mm4, mm1
-		pmaxsw mm5, mm1
-		pmaxsw mm6, mm1
-
-		// store result in blocks
-		movq [edi], mm4
-		movq [edi + 16], mm5
-		movq [edi + 32], mm6
-		add   edi, 8
-		mov   eax, nSaveESI
-		add   eax, 8
-		mov   ebx, nFilterLen
-		mov   ecx, pFilterStart
-
-		dec   esi
-		jnz   Loop8Pixels
-		
-		mov   esi, nSaveESI
-		add   esi, 16
-		add   edi, 32
-
-		mov eax, esi  // prepare for next 8 pixels of row
-		mov ebx, nFilterLen
-		mov ecx, pFilterStart
-
-		dec nLoopX
-		jnz startXLoop
-
-		mov eax, nLoopXStart
-		mov nLoopX, eax
-		mov eax, nCurY
-		add eax, nIncrementY_FP
-		mov nCurY, eax
-		mov ecx, nLoopY
-		inc ecx
-		mov nLoopY, ecx
-		cmp ecx, nTargetHeight
-		jl  startYLoop
-		emms
-	}
-
-	return tempImage;
-}
-#endif
-
-/////////////////////////////////////////////////////////////////////////////////////////////
 // High quality down- and up-sampling (SIMD implementation)
 /////////////////////////////////////////////////////////////////////////////////////////////
 
-void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
+void* SampleDown_HQ_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 	CSize sourceSize, const void* pPixels, int nChannels, double dSharpen,
-	EFilterType eFilter, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+	EFilterType eFilter, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
 	const CToneCurveLUT* pToneCurve) {
 
 	CAutoXMMFilter filterY(sourceSize.cy, fullTargetSize.cy, dSharpen, eFilter);
@@ -2700,8 +2539,8 @@ void* SampleDown_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, 
 	return pTargetDIB;
 }
 
-void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-	CSize sourceSize, const void* pPixels, int nChannels, bool bSSE, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
+void* SampleUp_HQ_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
+	CSize sourceSize, const void* pPixels, int nChannels, uint8* pTarget, const CDisplayRenderTransform* pDisplayTransform,
 	const CToneCurveLUT* pToneCurve) {
 	int nTargetWidth = clippedTargetSize.cx;
 	int nTargetHeight = clippedTargetSize.cy;
@@ -2760,7 +2599,7 @@ void* SampleUp_HQ_MMX_SSE_Core(CSize fullTargetSize, CPoint fullTargetOffset, CS
 //   Rotate_AVX           8x8 transposes into line interleaved layout (columns become lines)
 //   FilterToDIB_AVX      horizontal filter, conversion to sRGB 8 bit and transpose, written directly to the target DIB
 // All intermediate buffers are per thread scratch buffers (see XMMImage.cpp). The results are bit identical to the
-// former stripwise implementation (checked with src\PixelCompare). The SSE/MMX path above is unchanged.
+// former stripwise implementation (checked with src\PixelCompare). The SSE path above is unchanged.
 // Note: this file is not compiled with /arch:AVX2, the AVX2 instructions are only used through the intrinsics, in
 // functions that are only called when the CPU supports AVX2 (CPU_AVX2). Do not call functions or use templates
 // shared with other code here that the compiler could compile with AVX2 instructions.

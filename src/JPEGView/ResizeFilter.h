@@ -10,7 +10,7 @@
 
 enum FilterSIMDType {
 	FilterSIMDType_None, // filter is not for SIMD processing
-	FilterSIMDType_SSE, // filter is for SSE (and MMX) 128 bit SIMD
+	FilterSIMDType_SSE, // filter is for SSE 128 bit SIMD
 	FilterSIMDType_AVX // filter is for AVX 256 bit SIMD
 };
 

@@ -37,7 +37,6 @@ static void RotateInplace(const CSize& imageSize, double& dX, double& dY, double
 static bool SupportsSIMD(Helpers::CPUType cpuType) {
 	switch (cpuType)
 	{
-	case Helpers::CPU_MMX:
 	case Helpers::CPU_SSE:
 	case Helpers::CPU_AVX2:
 		return true;
@@ -49,8 +48,6 @@ static bool SupportsSIMD(Helpers::CPUType cpuType) {
 static CBasicProcessing::SIMDArchitecture ToSIMDArchitecture(Helpers::CPUType cpuType) {
 	switch (cpuType)
 	{
-	case Helpers::CPU_MMX:
-		return CBasicProcessing::MMX;
 	case Helpers::CPU_SSE:
 		return CBasicProcessing::SSE;
 	case Helpers::CPU_AVX2:
