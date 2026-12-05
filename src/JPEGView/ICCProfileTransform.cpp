@@ -4,6 +4,7 @@
 #include "SettingsProvider.h"
 #include "ProcessingThreadPool.h"
 #include "BasicProcessing.h"
+#include "NLS.h"
 #include <vector>
 #include <mutex>
 #include <math.h>
@@ -627,12 +628,10 @@ void ICCProfileTransform::ResetCapturedProfile() {
 	t_colorSource = CColorSource();
 }
 
-void ICCProfileTransform::SetColorSource(EColorSource eSource, const CString& sProfileName) {
-	if (eSource == COLOR_SOURCE_HDR && t_colorSource.Source != COLOR_SOURCE_NONE) {
-		return; // weak: other color information found before is kept
-	}
+void ICCProfileTransform::SetColorSource(EColorSource eSource, const CString& sProfileName, const CString& sDetails) {
 	t_colorSource.Source = eSource;
 	t_colorSource.ProfileName = sProfileName;
+	t_colorSource.Details = sDetails;
 }
 
 ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() {
@@ -680,10 +679,8 @@ bool ICCProfileTransform::CaptureProfile(const void* profile, unsigned int size)
 		t_capturedProfile = std::make_shared<const std::vector<unsigned char>>(pBytes, pBytes + size);
 	}
 	// Color source for the About dialog, unless the decoder set another one (e.g. nclx, the profile is generated)
-	if (t_colorSource.Source == COLOR_SOURCE_NONE || t_colorSource.Source == COLOR_SOURCE_HDR) {
-		if (bCapture) {
-			SetColorSource(COLOR_SOURCE_ICC);
-		}
+	if (t_colorSource.Source == COLOR_SOURCE_NONE && bCapture) {
+		SetColorSource(COLOR_SOURCE_ICC);
 	}
 	return bCapture;
 }
@@ -1141,109 +1138,169 @@ bool ICCProfileTransform::CaptureWideGamutProfile() {
 	return true;
 }
 
+namespace {
+	enum ECICPCurve { CICP_CURVE_SRGB, CICP_CURVE_GAMMA22, CICP_CURVE_GAMMA28, CICP_CURVE_LINEAR };
+
+	// How CICP code points are handled (see ICCProfileTransform::CreateProfileFromCICP())
+	enum ECICPKind {
+		CICP_SRGB, // sRGB: no profile needed
+		CICP_PROFILE, // converted with a profile made from the primaries, white point and tone curve
+		CICP_HDR, // HDR transfer function (PQ, HLG): not supported, shown as sRGB
+		CICP_NOT_SUPPORTED // rarely used values: not supported, shown as sRGB
+	};
+
+	struct CICPColorSpace {
+		ECICPKind Kind;
+		ECICPCurve Curve;
+		const wchar_t* CurveName;
+		cmsCIExyY WhitePoint;
+		cmsCIExyYTRIPLE Primaries;
+		const wchar_t* PrimariesName;
+	};
+
+	CICPColorSpace GetCICPColorSpace(int colorPrimaries, int transferCharacteristics) {
+		CICPColorSpace cs;
+		cs.Kind = CICP_NOT_SUPPORTED;
+		cs.Curve = CICP_CURVE_SRGB;
+		cs.CurveName = L"sRGB";
+		cs.WhitePoint = cD65;
+		cs.Primaries = { { 0.640, 0.330, 1.0 }, { 0.300, 0.600, 1.0 }, { 0.150, 0.060, 1.0 } };
+		cs.PrimariesName = L"BT.709";
+
+		// Transfer characteristics. The BT.709 family (camera OETFs) is treated as sRGB, as other image viewers and
+		// browsers do in practice, so the common 1/1/x (BT.709) tagged images look exactly as before.
+		switch (transferCharacteristics) {
+			case 0: // unknown
+			case 1: // BT.709
+			case 2: // unspecified
+			case 6: // BT.601
+			case 13: // sRGB (IEC 61966-2-1)
+			case 14: // BT.2020 10 bit
+			case 15: // BT.2020 12 bit
+				break;
+			case 4: // BT.470 System M
+				cs.Curve = CICP_CURVE_GAMMA22; cs.CurveName = L"gamma 2.2";
+				break;
+			case 5: // BT.470 System B, G
+				cs.Curve = CICP_CURVE_GAMMA28; cs.CurveName = L"gamma 2.8";
+				break;
+			case 8:
+				cs.Curve = CICP_CURVE_LINEAR; cs.CurveName = L"linear";
+				break;
+			default:
+				// HDR (PQ, HLG) and rarely used transfer functions: not handled, shown as sRGB
+				cs.Kind = (transferCharacteristics == 16 || transferCharacteristics == 18) ? CICP_HDR : CICP_NOT_SUPPORTED;
+				return cs;
+		}
+
+		// Color primaries and white point
+		switch (colorPrimaries) {
+			case 0: // unknown
+			case 1: // BT.709, sRGB
+			case 2: // unspecified
+				cs.Kind = (cs.Curve == CICP_CURVE_SRGB) ? CICP_SRGB : CICP_PROFILE;
+				return cs;
+			case 4: // BT.470 System M
+				cs.Primaries = { { 0.670, 0.330, 1.0 }, { 0.210, 0.710, 1.0 }, { 0.140, 0.080, 1.0 } };
+				cs.WhitePoint = { 0.310, 0.316, 1.0 }; // illuminant C
+				cs.PrimariesName = L"BT.470 M";
+				break;
+			case 5: // BT.470 System B, G
+				cs.Primaries = { { 0.640, 0.330, 1.0 }, { 0.290, 0.600, 1.0 }, { 0.150, 0.060, 1.0 } };
+				cs.PrimariesName = L"BT.470 BG";
+				break;
+			case 6: // BT.601
+			case 7: // SMPTE 240M
+				cs.Primaries = { { 0.630, 0.340, 1.0 }, { 0.310, 0.595, 1.0 }, { 0.155, 0.070, 1.0 } };
+				cs.PrimariesName = L"BT.601";
+				break;
+			case 9: // BT.2020, BT.2100
+				cs.Primaries = { { 0.708, 0.292, 1.0 }, { 0.170, 0.797, 1.0 }, { 0.131, 0.046, 1.0 } };
+				cs.PrimariesName = L"BT.2020";
+				break;
+			case 11: // SMPTE RP 431-2 (DCI-P3)
+				cs.Primaries = { { 0.680, 0.320, 1.0 }, { 0.265, 0.690, 1.0 }, { 0.150, 0.060, 1.0 } };
+				cs.WhitePoint = { 0.314, 0.351, 1.0 };
+				cs.PrimariesName = L"DCI-P3";
+				break;
+			case 12: // SMPTE EG 432-1 (Display P3)
+				cs.Primaries = { { 0.680, 0.320, 1.0 }, { 0.265, 0.690, 1.0 }, { 0.150, 0.060, 1.0 } };
+				cs.PrimariesName = L"Display P3";
+				break;
+			case 22: // EBU Tech. 3213-E
+				cs.Primaries = { { 0.630, 0.340, 1.0 }, { 0.295, 0.605, 1.0 }, { 0.155, 0.077, 1.0 } };
+				cs.PrimariesName = L"EBU 3213-E";
+				break;
+			default:
+				return cs; // generic film, XYZ and unknown values: not handled, shown as sRGB
+		}
+		cs.Kind = CICP_PROFILE;
+		return cs;
+	}
+}
+
 std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics, bool* pbSRGB) {
 	std::vector<unsigned char> data;
+	CICPColorSpace cs = GetCICPColorSpace(colorPrimaries, transferCharacteristics);
 	if (pbSRGB != NULL) {
-		*pbSRGB = false;
+		*pbSRGB = cs.Kind == CICP_SRGB;
 	}
-
-	// Transfer characteristics. The BT.709 family (camera OETFs) is treated as sRGB, as other image viewers and
-	// browsers do in practice, so the common 1/1/x (BT.709) tagged images look exactly as before.
-	enum { CURVE_SRGB, CURVE_GAMMA22, CURVE_GAMMA28, CURVE_LINEAR } eCurve;
-	const wchar_t* sCurveName;
-	switch (transferCharacteristics) {
-		case 0: // unknown
-		case 1: // BT.709
-		case 2: // unspecified
-		case 6: // BT.601
-		case 13: // sRGB (IEC 61966-2-1)
-		case 14: // BT.2020 10 bit
-		case 15: // BT.2020 12 bit
-			eCurve = CURVE_SRGB; sCurveName = L"sRGB";
-			break;
-		case 4: // BT.470 System M
-			eCurve = CURVE_GAMMA22; sCurveName = L"gamma 2.2";
-			break;
-		case 5: // BT.470 System B, G
-			eCurve = CURVE_GAMMA28; sCurveName = L"gamma 2.8";
-			break;
-		case 8:
-			eCurve = CURVE_LINEAR; sCurveName = L"linear";
-			break;
-		default:
-			if (transferCharacteristics == 16 || transferCharacteristics == 18) {
-				SetColorSource(COLOR_SOURCE_HDR); // PQ, HLG: shown as sRGB (only if no other color information is used)
-			}
-			return data; // HDR (PQ, HLG) and rarely used transfer functions: not handled, shown as before
+	if (cs.Kind != CICP_PROFILE) {
+		return data; // sRGB: nothing to do; HDR and rarely used values: not handled, shown as sRGB
 	}
-
-	// Color primaries and white point
-	cmsCIExyY whitePoint = cD65;
-	cmsCIExyYTRIPLE primaries;
-	const wchar_t* sPrimariesName;
-	switch (colorPrimaries) {
-		case 0: // unknown
-		case 1: // BT.709, sRGB
-		case 2: // unspecified
-			if (eCurve == CURVE_SRGB) {
-				if (pbSRGB != NULL) {
-					*pbSRGB = true;
-				}
-				return data; // sRGB, nothing to do
-			}
-			primaries = { { 0.640, 0.330, 1.0 }, { 0.300, 0.600, 1.0 }, { 0.150, 0.060, 1.0 } };
-			sPrimariesName = L"BT.709";
-			break;
-		case 4: // BT.470 System M
-			primaries = { { 0.670, 0.330, 1.0 }, { 0.210, 0.710, 1.0 }, { 0.140, 0.080, 1.0 } };
-			whitePoint = { 0.310, 0.316, 1.0 }; // illuminant C
-			sPrimariesName = L"BT.470 M";
-			break;
-		case 5: // BT.470 System B, G
-			primaries = { { 0.640, 0.330, 1.0 }, { 0.290, 0.600, 1.0 }, { 0.150, 0.060, 1.0 } };
-			sPrimariesName = L"BT.470 BG";
-			break;
-		case 6: // BT.601
-		case 7: // SMPTE 240M
-			primaries = { { 0.630, 0.340, 1.0 }, { 0.310, 0.595, 1.0 }, { 0.155, 0.070, 1.0 } };
-			sPrimariesName = L"BT.601";
-			break;
-		case 9: // BT.2020, BT.2100
-			primaries = { { 0.708, 0.292, 1.0 }, { 0.170, 0.797, 1.0 }, { 0.131, 0.046, 1.0 } };
-			sPrimariesName = L"BT.2020";
-			break;
-		case 11: // SMPTE RP 431-2 (DCI-P3)
-			primaries = { { 0.680, 0.320, 1.0 }, { 0.265, 0.690, 1.0 }, { 0.150, 0.060, 1.0 } };
-			whitePoint = { 0.314, 0.351, 1.0 };
-			sPrimariesName = L"DCI-P3";
-			break;
-		case 12: // SMPTE EG 432-1 (Display P3)
-			primaries = { { 0.680, 0.320, 1.0 }, { 0.265, 0.690, 1.0 }, { 0.150, 0.060, 1.0 } };
-			sPrimariesName = L"Display P3";
-			break;
-		case 22: // EBU Tech. 3213-E
-			primaries = { { 0.630, 0.340, 1.0 }, { 0.295, 0.605, 1.0 }, { 0.155, 0.077, 1.0 } };
-			sPrimariesName = L"EBU 3213-E";
-			break;
-		default:
-			return data; // generic film, XYZ and unknown values: not handled, shown as before
-	}
-
 	try {
 		cmsToneCurve* curve = NULL;
-		switch (eCurve) {
-			case CURVE_SRGB: curve = CreateSRGBToneCurve(); break;
-			case CURVE_GAMMA22: curve = CreateGammaToneCurve(2.2); break;
-			case CURVE_GAMMA28: curve = CreateGammaToneCurve(2.8); break;
-			case CURVE_LINEAR: curve = CreateGammaToneCurve(1.0); break;
+		switch (cs.Curve) {
+			case CICP_CURVE_SRGB: curve = CreateSRGBToneCurve(); break;
+			case CICP_CURVE_GAMMA22: curve = CreateGammaToneCurve(2.2); break;
+			case CICP_CURVE_GAMMA28: curve = CreateGammaToneCurve(2.8); break;
+			case CICP_CURVE_LINEAR: curve = CreateGammaToneCurve(1.0); break;
 		}
 		CString sDescription;
-		sDescription.Format(_T("%ls, %ls tone curve (CICP %d/%d)"), sPrimariesName, sCurveName, colorPrimaries, transferCharacteristics);
-		data = CreateRGBProfileData(whitePoint, primaries, curve, CT2CW(sDescription));
+		sDescription.Format(_T("%ls, %ls tone curve (CICP %d/%d)"), cs.PrimariesName, cs.CurveName, colorPrimaries, transferCharacteristics);
+		data = CreateRGBProfileData(cs.WhitePoint, cs.Primaries, curve, CT2CW(sDescription));
 	} catch (...) {
 		data.clear(); // lcms2.dll not found
 	}
 	return data;
+}
+
+CString ICCProfileTransform::DescribeCICP(int colorPrimaries, int transferCharacteristics, int matrixCoefficients, int fullRange, bool bUsed) {
+	CICPColorSpace cs = GetCICPColorSpace(colorPrimaries, transferCharacteristics);
+	CString sText;
+	if (cs.Kind == CICP_HDR) {
+		sText.Format(CNLS::GetString(_T("HDR transfer function %s not supported, treated as sRGB")), transferCharacteristics == 16 ? _T("PQ") : _T("HLG"));
+	} else if (cs.Kind == CICP_NOT_SUPPORTED || !bUsed) {
+		sText = CNLS::GetString(_T("not supported, treated as sRGB"));
+	} else if (cs.Kind == CICP_SRGB) {
+		sText = _T("sRGB");
+	} else {
+		sText.Format(CNLS::GetString(_T("%s, %s tone curve")), (LPCTSTR)CString(cs.PrimariesName), (LPCTSTR)CString(cs.CurveName));
+	}
+	CString sValue;
+	sValue.Format(CNLS::GetString(_T("primaries %d, transfer %d")), colorPrimaries, transferCharacteristics);
+	sText += _T(", ") + sValue;
+	if (matrixCoefficients >= 0) {
+		sValue.Format(CNLS::GetString(_T("matrix %d")), matrixCoefficients);
+		sText += _T(", ") + sValue;
+	}
+	if (fullRange >= 0) {
+		sText += CString(_T(", ")) + CNLS::GetString(fullRange != 0 ? _T("full range") : _T("limited range"));
+	}
+	return sText;
+}
+
+CString ICCProfileTransform::DescribeRenderingIntent(int nIntent) {
+	static const LPCTSTR sIntents[4] = { _T("perceptual"), _T("relative colorimetric"), _T("saturation"), _T("absolute colorimetric") };
+	CString sText;
+	if (nIntent >= 0 && nIntent < 4) {
+		sText.Format(CNLS::GetString(_T("rendering intent %s")), CNLS::GetString(sIntents[nIntent]));
+	} else {
+		CString sNumber;
+		sNumber.Format(_T("%d"), nIntent);
+		sText.Format(CNLS::GetString(_T("rendering intent %s")), (LPCTSTR)sNumber);
+	}
+	return sText;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////
@@ -1822,7 +1879,7 @@ void* ICCProfileTransform::CreateLabTransform(PixelFormat /* format */) {
 
 bool ICCProfileTransform::KeepEmbeddedColorSpace() { return false; }
 void ICCProfileTransform::ResetCapturedProfile() { }
-void ICCProfileTransform::SetColorSource(EColorSource /* eSource */, const CString& /* sProfileName */) { }
+void ICCProfileTransform::SetColorSource(EColorSource /* eSource */, const CString& /* sProfileName */, const CString& /* sDetails */) { }
 ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() { return CColorSource(); }
 ICCProfilePtr ICCProfileTransform::GetCapturedProfile() { return ICCProfilePtr(); }
 void ICCProfileTransform::SetCapturedProfile(const ICCProfilePtr& /* profile */) { }
@@ -1852,6 +1909,10 @@ std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* col
 	if (pbSRGB != NULL) *pbSRGB = false;
 	return std::vector<unsigned char>();
 }
+CString ICCProfileTransform::DescribeCICP(int /* colorPrimaries */, int /* transferCharacteristics */, int /* matrixCoefficients */, int /* fullRange */, bool /* bUsed */) {
+	return CString();
+}
+CString ICCProfileTransform::DescribeRenderingIntent(int /* nIntent */) { return CString(); }
 
 void* CDisplayColorProfile::sm_transform = NULL;
 std::vector<unsigned char> CDisplayColorProfile::sm_displayProfile;

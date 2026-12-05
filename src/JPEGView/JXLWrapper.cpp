@@ -9,6 +9,82 @@
 #include "ICCProfileTransform.h"
 #include "BasicProcessing.h"
 #include "Helpers.h"
+#include "NLS.h"
+
+// True if a color encoding is sRGB: then the pixels are not converted (no profile), like PNG images with an sRGB chunk.
+// Gray with the sRGB tone curve is sRGB too (the decoder outputs the gray values as R = G = B).
+static bool IsSRGBEncoding(const JxlColorEncoding& encoding) {
+	return (encoding.color_space == JXL_COLOR_SPACE_GRAY || (encoding.color_space == JXL_COLOR_SPACE_RGB && encoding.primaries == JXL_PRIMARIES_SRGB)) &&
+		encoding.white_point == JXL_WHITE_POINT_D65 && encoding.transfer_function == JXL_TRANSFER_FUNCTION_SRGB;
+}
+
+static CString GetTransferFunctionName(const JxlColorEncoding& encoding) {
+	CString sName;
+	switch (encoding.transfer_function) {
+		case JXL_TRANSFER_FUNCTION_709: sName = _T("BT.709"); break;
+		case JXL_TRANSFER_FUNCTION_LINEAR: sName = CNLS::GetString(_T("linear")); break;
+		case JXL_TRANSFER_FUNCTION_SRGB: sName = _T("sRGB"); break;
+		case JXL_TRANSFER_FUNCTION_PQ: sName = _T("PQ"); break;
+		case JXL_TRANSFER_FUNCTION_DCI: sName = _T("DCI"); break;
+		case JXL_TRANSFER_FUNCTION_HLG: sName = _T("HLG"); break;
+		case JXL_TRANSFER_FUNCTION_GAMMA:
+			// gamma: the encoding exponent, e.g. 0.45455 for gamma 2.2
+			if (encoding.gamma > 0.0) {
+				sName.Format(CNLS::GetString(_T("gamma %.2f")), 1.0 / encoding.gamma);
+				break;
+			}
+			// fall through
+		default: sName = CNLS::GetString(_T("unknown")); break;
+	}
+	return sName;
+}
+
+// What a color encoding (enum values instead of an ICC profile, the decoder creates the ICC profile from them) is
+// recognized as and its values, for the About dialog (ICCProfileTransform::CColorSource::Details), e.g.
+// "sRGB, white point D65, primaries sRGB, transfer sRGB, rendering intent perceptual". pDecoded: the color encoding of
+// the decoded pixels if it differs (lossy images with linear transfer, see SetOutputColorEncoding()), else NULL.
+static CString DescribeColorEncoding(const JxlColorEncoding& encoding, const JxlColorEncoding* pDecoded, bool bSRGB) {
+	CString sText = bSRGB ? CString(_T("sRGB")) : CString();
+	auto add = [&](const CString& sPart) {
+		if (!sText.IsEmpty()) sText += _T(", ");
+		sText += sPart;
+	};
+	if (encoding.color_space == JXL_COLOR_SPACE_GRAY) {
+		add(CNLS::GetString(_T("gray")));
+	} else if (encoding.color_space == JXL_COLOR_SPACE_XYB) {
+		add(_T("XYB"));
+	} else if (encoding.color_space != JXL_COLOR_SPACE_RGB) {
+		add(CNLS::GetString(_T("unknown color space")));
+	}
+	CString sValue, sPart;
+	switch (encoding.white_point) {
+		case JXL_WHITE_POINT_D65: sValue = _T("D65"); break;
+		case JXL_WHITE_POINT_E: sValue = _T("E"); break;
+		case JXL_WHITE_POINT_DCI: sValue = _T("DCI"); break;
+		default: sValue.Format(_T("%.4f %.4f"), encoding.white_point_xy[0], encoding.white_point_xy[1]); break;
+	}
+	sPart.Format(CNLS::GetString(_T("white point %s")), (LPCTSTR)sValue);
+	add(sPart);
+	if (encoding.color_space == JXL_COLOR_SPACE_RGB) {
+		switch (encoding.primaries) {
+			case JXL_PRIMARIES_SRGB: sValue = _T("sRGB"); break;
+			case JXL_PRIMARIES_2100: sValue = _T("BT.2100"); break;
+			case JXL_PRIMARIES_P3: sValue = _T("P3"); break;
+			default: sValue = CNLS::GetString(_T("custom")); break;
+		}
+		sPart.Format(CNLS::GetString(_T("primaries %s")), (LPCTSTR)sValue);
+		add(sPart);
+	}
+	if (pDecoded != NULL && pDecoded->transfer_function != encoding.transfer_function) {
+		sPart.Format(CNLS::GetString(_T("transfer %s, decoded with transfer %s")), (LPCTSTR)GetTransferFunctionName(encoding),
+			(LPCTSTR)GetTransferFunctionName(*pDecoded));
+	} else {
+		sPart.Format(CNLS::GetString(_T("transfer %s")), (LPCTSTR)GetTransferFunctionName(encoding));
+	}
+	add(sPart);
+	add(ICCProfileTransform::DescribeRenderingIntent(encoding.rendering_intent));
+	return sText;
+}
 
 static int CountJxlFrames(const uint8_t* jxl_data, size_t size) {
     auto decoder = JxlDecoderMake(nullptr);
@@ -81,7 +157,9 @@ struct JxlReader::jxl_cache {
 	int total_frames;
 	bool wide_gamut; // decoded to the wide gamut working space (see SetOutputColorEncoding())
 	bool decode16; // decoded as 16 bit RGBA for the 16 bit copy of the pixels (see JxlReader::ReadImage())
+	bool srgb; // the decoded pixels are sRGB (color encoding, see IsSRGBEncoding()): not converted, no profile
 	CString original_profile_name; // name of the original ICC profile if wide_gamut
+	CString encoding_details; // the color encoding if the image has one instead of an ICC profile (see DescribeColorEncoding())
 };
 
 JxlReader::jxl_cache JxlReader::cache = { 0 };
@@ -176,6 +254,13 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 				icc_profile->data(), icc_profile->size())) {
 				return false;
 			}
+			// Color encoding instead of an ICC profile: the decoder creates the ICC profile above from it. Decoded pixels
+			// in sRGB are not converted (see ReadImage()).
+			JxlColorEncoding original, decoded;
+			bool bOriginalEncoding = JXL_DEC_SUCCESS == JxlDecoderGetColorAsEncodedProfile(cache.decoder.get(), JXL_COLOR_PROFILE_TARGET_ORIGINAL, &original);
+			bool bDecodedEncoding = JXL_DEC_SUCCESS == JxlDecoderGetColorAsEncodedProfile(cache.decoder.get(), JXL_COLOR_PROFILE_TARGET_DATA, &decoded);
+			cache.srgb = bDecodedEncoding && IsSRGBEncoding(decoded);
+			cache.encoding_details = bOriginalEncoding ? DescribeColorEncoding(original, bDecodedEncoding ? &decoded : NULL, cache.srgb) : CString();
 		} else if (status == JXL_DEC_FRAME) {
 			JxlFrameHeader header;
 			JxlDecoderGetFrameHeader(cache.decoder.get(), &header);
@@ -303,10 +388,12 @@ void* JxlReader::ReadImage(int& width,
 		outOfMemory = true;
 		return NULL;
 	}
-	if (cache.transform == NULL)
+	if (cache.transform == NULL && !cache.srgb)
 		cache.transform = ICCProfileTransform::CreateTransform(icc_profile.data(), icc_profile.size(), ICCProfileTransform::FORMAT_RGBA);
 	if (cache.wide_gamut) {
 		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL, cache.original_profile_name);
+	} else if (!cache.encoding_details.IsEmpty()) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_JXL_ENCODING, CString(), cache.encoding_details);
 	}
 	// Decoded as 16 bit RGBA (see DecodeJpegXlOneShot()): rounded to 8 bit RGBA as decoded otherwise, and handed over as
 	// 16 bit B, G, R, A for the 16 bit copy of the pixels if they stay in their color space (no transform)

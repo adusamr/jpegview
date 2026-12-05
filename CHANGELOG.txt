@@ -2,14 +2,14 @@ JPEGView Changelog
 ******************
 [Unreleased] TBD
 Changes:
-- About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item
-  per line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, image format, image color source (e.g.
-  embedded ICC profile, nclx, cICP, gAMA and cHRM, Adobe RGB marked in EXIF data, CMYK with the name of its profile
-  converted to the 32-bit float linear, 16-bit or 8-bit Rec.2020 working space, HDR transfer function not supported,
-  converted by GDI+), image profile name and type (matrix/TRC or lookup tables), how the pixels are decoded to linear
-  light, the current view (100%, resampled with high quality or not), display profile name and type, and the display
-  conversion (fast path with its largest difference to Little CMS, Little CMS in float and why, or Little CMS in 8
-  bit when painted). The dialog is larger for this.
+- About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item per
+  line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, image format, image color source (e.g. embedded
+  ICC profile; nclx, cICP, sRGB chunk, gAMA and cHRM or JPEG XL color encoding with what JPEGView recognizes them as
+  and their values; Adobe RGB marked in EXIF data, CMYK with the name of its profile converted to the 32-bit float
+  linear, 16-bit or 8-bit Rec.2020 working space, converted by GDI+), image profile name and type (matrix/TRC or
+  lookup tables), how the pixels are decoded to linear light, the current view (100%, resampled with high quality or
+  not), display profile name and type, and the display conversion (fast path with its largest difference to Little
+  CMS, Little CMS in float and why, or Little CMS in 8 bit when painted). The dialog is larger for this.
 - PreciseDisplayColors=true: images with more than 8 bits per channel keep them, with 16 bits per channel in their own
   color space: 16-bit PNGs and TIFFs, AVIF and HEIF images with 10 or 12 bits, JPEG XL images with more than 8 bits
   and lossy JPEG XL images, now also with transparency and animated, and Lab PSDs with transparency. Before, only
@@ -65,12 +65,22 @@ Changes:
   profile assigned to the display in Windows (or set with DisplayColorProfile=path:) is used like any other display
   profile. Before, profiles named "sRGB IEC61966-2.1", "sRGB IEC61966-2-1 black scaled" or "sRGB built-in" and the
   file "sRGB Color Space Profile.icm" were ignored. Images are only shown as stored (sRGB on a display treated as
-  sRGB) if they have no color information (or ImageColorProfile=false) and the display has no profile (or
-  DisplayColorProfile=false, or Windows color manages it). sRGB profiles differ slightly from the sRGB of Little CMS:
-  the colorants of the sRGB profile of Windows by up to 0.0002, which changes colors by up to half an 8 bit step.
-  Color information that only names sRGB (PNG sRGB chunk, cICP or nclx with the sRGB code points) is handled as sRGB
-  as before. A monitor without a profile in the Windows color management settings is recognized with the WCS
-  functions of Windows, as GetICMProfile() returns the sRGB profile of Windows for it.
+  sRGB) if they have no color information, or color information that marks them as sRGB without a profile (see below),
+  or ImageColorProfile=false, and the display has no profile (or DisplayColorProfile=false, or Windows color manages
+  it). sRGB profiles differ slightly from the sRGB of Little CMS: the colorants of the sRGB profile of Windows by up
+  to 0.0002, which changes colors by up to half an 8 bit step. A monitor without a profile in the Windows color
+  management settings is recognized with the WCS functions of Windows, as GetICMProfile() returns the sRGB profile of
+  Windows for it.
+- Color information given by values instead of an ICC profile is shown in the About dialog as image color source with
+  what JPEGView recognizes it as, then the values read from the image: cICP, sRGB, gAMA and cHRM chunks of PNG, nclx
+  of HEIF/AVIF (or the CICP values of the AV1 or HEVC bitstream if there is no nclx box) and the color encoding of
+  JPEG XL, e.g. "cICP chunk (sRGB, primaries 1, transfer 13, matrix 0, full range)", "sRGB chunk (sRGB, rendering
+  intent perceptual)", "gAMA/cHRM chunks (sRGB, gamma 2.20)", "nclx (Display P3, sRGB tone curve, primaries 12,
+  transfer 13, matrix 6, full range)" or "nclx (HDR transfer function PQ not supported, treated as sRGB, ...)".
+  Before, these were only shown if a profile was made from them, without the values. Values recognized as sRGB give no
+  profile, so these images are shown as stored on a display treated as sRGB. JPEG XL images with an sRGB color
+  encoding (also gray with the sRGB tone curve) are therefore not converted with the sRGB ICC profile libjxl makes
+  from it anymore (shown as embedded ICC profile "sRGB" before; same pixels at 100% in the test).
 
 [26.12.0] 2026-12-01
 New features:

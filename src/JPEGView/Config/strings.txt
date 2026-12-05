@@ -128,13 +128,39 @@ ICC profile of the original, converted to 16-bit Rec.2020 working space
 ICC profile of the original, converted to 8-bit Rec.2020 working space	
 ICC profile of the original (%s), converted to 16-bit Rec.2020 working space	
 ICC profile of the original (%s), converted to 8-bit Rec.2020 working space	
-nclx color information (HEIF/AVIF)	
-cICP chunk (PNG)	
-gAMA and cHRM chunks (PNG)	
+nclx (%s)	
+CICP in the image bitstream (%s)	
+cICP chunk (%s)	
+sRGB chunk (%s)	
+gAMA/cHRM chunks (%s)	
+JPEG XL color encoding (%s)	
+%s, %s tone curve	
+HDR transfer function %s not supported, treated as sRGB	
+not supported, treated as sRGB	
+primaries %d, transfer %d	
+matrix %d	
+full range	
+limited range	
+rendering intent %s	
+perceptual	
+relative colorimetric	
+saturation	
+absolute colorimetric	
+invalid values, treated as sRGB	
+gamma %.2f	
+sRGB chromaticities	
+other chromaticities	
+gray	
+unknown color space	
+white point %s	
+primaries %s	
+custom	
+linear	
+transfer %s	
+transfer %s, decoded with transfer %s	
 Adobe RGB marked in EXIF data	
 converted to sRGB when loaded (GDI+ color management)	
 embedded ICC profile	
-HDR transfer function (PQ or HLG) not supported, treated as sRGB	
 none, treated as sRGB	
 Image color source	
 matrix/TRC, sRGB tone curve	

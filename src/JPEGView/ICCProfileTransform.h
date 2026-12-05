@@ -120,6 +120,21 @@ public:
 	// functions like PQ and HLG, *pbSRGB is set to false).
 	static std::vector<unsigned char> CreateProfileFromCICP(int colorPrimaries, int transferCharacteristics, bool* pbSRGB = NULL);
 
+	// Describes CICP code points for the About dialog (CColorSource::Details): what JPEGView recognizes them as (as
+	// CreateProfileFromCICP() handles them), then the code points, e.g. "sRGB, primaries 1, transfer 13, matrix 0, full range".
+	// matrixCoefficients, fullRange: -1 if not known. bUsed: false if the decoder does not use them although they are
+	// supported (a cICP chunk of a PNG image that is not full range RGB), they are then described as not supported.
+	static CString DescribeCICP(int colorPrimaries, int transferCharacteristics, int matrixCoefficients, int fullRange, bool bUsed = true);
+
+	// "rendering intent perceptual" etc. for the About dialog (CColorSource::Details), nIntent as in ICC profiles
+	// (0 perceptual, 1 relative colorimetric, 2 saturation, 3 absolute colorimetric), e.g. of a PNG sRGB chunk
+	static CString DescribeRenderingIntent(int nIntent);
+
+	// True if CICP primaries and transfer characteristics are both unknown or unspecified (0 or 2): no color information
+	static bool IsUnspecifiedCICP(int colorPrimaries, int transferCharacteristics) {
+		return (colorPrimaries == 0 || colorPrimaries == 2) && (transferCharacteristics == 0 || transferCharacteristics == 2);
+	}
+
 	// Creates an RGB ICC profile from the chromaticities (white point and primaries, CIE xy) and the gamma (exponent of
 	// the decoding function, e.g. 2.2) of PNG gAMA and cHRM chunks. Returns an empty vector if lcms2 is not available.
 	static std::vector<unsigned char> CreateProfileFromChromaticities(double dWhiteX, double dWhiteY, double dRedX, double dRedY,
@@ -185,27 +200,34 @@ public:
 	// Where the color information of the image being loaded came from (shown in the About dialog). Per thread slot
 	// set by the decoders, like the captured profile: the image loader attaches it to the image (CJPEGImage::SetColorSource())
 	// and ResetCapturedProfile() clears it.
+	// Sources given by values instead of an ICC profile have Details (see CColorSource). Images marked as sRGB this way
+	// have no profile: their pixels are sRGB, like images without color information.
 	enum EColorSource {
 		COLOR_SOURCE_NONE, // no color information: sRGB
 		COLOR_SOURCE_ICC, // embedded ICC profile
-		COLOR_SOURCE_NCLX, // nclx color information (HEIF/AVIF)
-		COLOR_SOURCE_CICP, // cICP chunk (PNG)
-		COLOR_SOURCE_GAMA_CHRM, // gAMA and cHRM chunks (PNG)
+		COLOR_SOURCE_NCLX, // nclx color information (HEIF/AVIF), Details from DescribeCICP()
+		COLOR_SOURCE_BITSTREAM_CICP, // CICP values of the compressed image data (AV1 sequence header, HEVC VUI) of a HEIF/AVIF image without nclx box, Details from DescribeCICP()
+		COLOR_SOURCE_CICP, // cICP chunk (PNG), Details from DescribeCICP()
+		COLOR_SOURCE_PNG_SRGB, // sRGB chunk (PNG), Details: "sRGB" and the rendering intent
+		COLOR_SOURCE_GAMA_CHRM, // gAMA and cHRM chunks (PNG), also if treated as sRGB (gamma 2.2), Details: e.g. "gamma 1.80"
+		COLOR_SOURCE_JXL_ENCODING, // color encoding of a JPEG XL image (enum values instead of an ICC profile), Details
 		COLOR_SOURCE_EXIF_ADOBE_RGB, // Adobe RGB marked in the EXIF data
 		COLOR_SOURCE_CMYK, // CMYK with profile, converted to the wide gamut working space (ProfileName: the CMYK profile)
 		COLOR_SOURCE_LAB, // Lab, converted to the wide gamut working space
 		COLOR_SOURCE_CAMERA, // camera colors of a RAW file, converted to the wide gamut working space
 		COLOR_SOURCE_JXL_ORIGINAL, // lossy JPEG XL, decoded from its original ICC profile (ProfileName) to the wide gamut working space
-		COLOR_SOURCE_HDR, // HDR transfer function (PQ, HLG) not supported, shown as sRGB
 		COLOR_SOURCE_GDIPLUS // converted to sRGB by GDI+ color management when loaded
 	};
 	struct CColorSource {
 		EColorSource Source = COLOR_SOURCE_NONE;
 		CString ProfileName;
+		// What JPEGView recognizes color information given by values as, then the values read from the image, e.g.
+		// "sRGB, primaries 1, transfer 13, matrix 0, full range" (sources given by values, see EColorSource)
+		CString Details;
 	};
-	// Sets the color source of the image being loaded. COLOR_SOURCE_HDR is only set if no source is set yet (the decoder
-	// may still find other color information), and a captured embedded profile replaces it (see CaptureProfile()).
-	static void SetColorSource(EColorSource eSource, const CString& sProfileName = CString());
+	// Sets the color source of the image being loaded. A captured embedded profile sets COLOR_SOURCE_ICC if no source is
+	// set yet (see CaptureProfile()).
+	static void SetColorSource(EColorSource eSource, const CString& sProfileName = CString(), const CString& sDetails = CString());
 	static CColorSource GetColorSource();
 
 private:

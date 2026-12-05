@@ -16,6 +16,34 @@ struct AvifReader::avif_cache {
 
 AvifReader::avif_cache AvifReader::cache = { 0 };
 
+// True if the AVIF file has a colr box with nclx color information. Without one, libavif takes the color primaries,
+// transfer characteristics and matrix coefficients from the AV1 bitstream (sequence header). Searched in the meta box,
+// which holds only boxes.
+static bool HasNclxBox(const uint8_t* data, size_t size) {
+	size_t pos = 0;
+	while (pos + 8 <= size) {
+		uint64_t boxSize = ((uint32_t)data[pos] << 24) | ((uint32_t)data[pos + 1] << 16) | ((uint32_t)data[pos + 2] << 8) | data[pos + 3];
+		size_t header = 8;
+		if (boxSize == 1) {
+			if (pos + 16 > size) return false;
+			boxSize = 0;
+			for (int i = 8; i < 16; i++) boxSize = (boxSize << 8) | data[pos + i];
+			header = 16;
+		} else if (boxSize == 0) {
+			boxSize = size - pos; // up to the end of the file
+		}
+		if (boxSize < header || boxSize > size - pos) return false;
+		if (memcmp(data + pos + 4, "meta", 4) == 0) {
+			for (size_t i = pos + header; i + 8 <= pos + (size_t)boxSize; i++) {
+				if (memcmp(data + i, "colrnclx", 8) == 0) return true;
+			}
+			return false;
+		}
+		pos += (size_t)boxSize;
+	}
+	return false;
+}
+
 void* AvifReader::ReadImage(int& width,
 	int& height,
 	int& nchannels,
@@ -83,11 +111,14 @@ void* AvifReader::ReadImage(int& width,
 		if (icc.size > 0) {
 			cache.transform = ICCProfileTransform::CreateTransform(icc.data, icc.size, ICCProfileTransform::FORMAT_BGRA);
 		} else {
-			// No ICC profile: use the color primaries and transfer characteristics of the nclx box (e.g. Display P3)
-			std::vector<unsigned char> cicpProfile = ICCProfileTransform::CreateProfileFromCICP(
-				cache.decoder->image->colorPrimaries, cache.decoder->image->transferCharacteristics);
-			if (!cicpProfile.empty()) {
-				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
+			// No ICC profile: use the color primaries and transfer characteristics of the nclx box (e.g. Display P3), or
+			// of the AV1 bitstream if there is no nclx box (libavif takes them from there). sRGB: no profile.
+			const avifImage* image = cache.decoder->image;
+			std::vector<unsigned char> cicpProfile = ICCProfileTransform::CreateProfileFromCICP(image->colorPrimaries, image->transferCharacteristics);
+			if (!ICCProfileTransform::IsUnspecifiedCICP(image->colorPrimaries, image->transferCharacteristics)) {
+				ICCProfileTransform::SetColorSource(HasNclxBox(cache.data, cache.data_size) ? ICCProfileTransform::COLOR_SOURCE_NCLX : ICCProfileTransform::COLOR_SOURCE_BITSTREAM_CICP,
+					CString(), ICCProfileTransform::DescribeCICP(image->colorPrimaries, image->transferCharacteristics, image->matrixCoefficients,
+					image->yuvRange == AVIF_RANGE_FULL ? 1 : 0));
 			}
 			cache.transform = ICCProfileTransform::CreateTransform(cicpProfile.data(), (unsigned int)cicpProfile.size(), ICCProfileTransform::FORMAT_BGRA);
 		}

@@ -8,12 +8,16 @@
 // ICC profile created from the nclx color profile (color primaries and transfer characteristics, e.g. Display P3)
 // of an image without ICC profile, empty if the image has no nclx profile or is sRGB
 static std::vector<unsigned char> GetCICPProfile(heif::ImageHandle& handle, const heif::Image& image) {
-	int nPrimaries = -1, nTransfer = -1;
+	int nPrimaries = -1, nTransfer = -1, nMatrix = -1, nFullRange = -1;
+	bool bNclxBox = false;
 	heif_color_profile_nclx* nclx = NULL;
 	heif_error error = heif_image_handle_get_nclx_color_profile(handle.get_raw_image_handle(), &nclx);
 	if (error.code == heif_error_Ok && nclx != NULL) {
 		nPrimaries = nclx->color_primaries;
 		nTransfer = nclx->transfer_characteristics;
+		nMatrix = nclx->matrix_coefficients;
+		nFullRange = nclx->full_range_flag ? 1 : 0;
+		bNclxBox = true;
 	}
 	if (nclx != NULL) {
 		heif_nclx_color_profile_free(nclx);
@@ -24,16 +28,19 @@ static std::vector<unsigned char> GetCICPProfile(heif::ImageHandle& handle, cons
 			heif::ColorProfile_nclx imageNclx = image.get_nclx_color_profile();
 			nPrimaries = imageNclx.get_color_primaries();
 			nTransfer = imageNclx.get_transfer_characteristics();
+			nMatrix = imageNclx.get_matrix_coefficients();
+			nFullRange = imageNclx.is_full_range() ? 1 : 0;
 		} catch (...) {}
 	}
 	if (nPrimaries < 0) {
 		return std::vector<unsigned char>();
 	}
-	std::vector<unsigned char> profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer);
-	if (!profile.empty()) {
-		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_NCLX);
+	// sRGB too (no profile): what the values are recognized as is shown in the About dialog
+	if (!ICCProfileTransform::IsUnspecifiedCICP(nPrimaries, nTransfer)) {
+		ICCProfileTransform::SetColorSource(bNclxBox ? ICCProfileTransform::COLOR_SOURCE_NCLX : ICCProfileTransform::COLOR_SOURCE_BITSTREAM_CICP,
+			CString(), ICCProfileTransform::DescribeCICP(nPrimaries, nTransfer, nMatrix, nFullRange));
 	}
-	return profile;
+	return ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer);
 }
 
 void * HeifReader::ReadImage(int &width,

@@ -147,14 +147,24 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 						GetWorkingSpaceSourceText(_T("ICC profile of the original, converted to 16-bit Rec.2020 working space"), _T("ICC profile of the original, converted to 8-bit Rec.2020 working space"), b16Bit, NULL) :
 						GetWorkingSpaceSourceText(_T("ICC profile of the original (%s), converted to 16-bit Rec.2020 working space"), _T("ICC profile of the original (%s), converted to 8-bit Rec.2020 working space"), b16Bit, source.ProfileName);
 					break;
+				// color information given by values: what it is recognized as (e.g. sRGB), then the values
 				case ICCProfileTransform::COLOR_SOURCE_NCLX:
-					sSource = CNLS::GetString(_T("nclx color information (HEIF/AVIF)"));
+					sSource = FormatString(_T("nclx (%s)"), source.Details);
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_BITSTREAM_CICP:
+					sSource = FormatString(_T("CICP in the image bitstream (%s)"), source.Details);
 					break;
 				case ICCProfileTransform::COLOR_SOURCE_CICP:
-					sSource = CNLS::GetString(_T("cICP chunk (PNG)"));
+					sSource = FormatString(_T("cICP chunk (%s)"), source.Details);
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_PNG_SRGB:
+					sSource = FormatString(_T("sRGB chunk (%s)"), source.Details);
 					break;
 				case ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM:
-					sSource = CNLS::GetString(_T("gAMA and cHRM chunks (PNG)"));
+					sSource = FormatString(_T("gAMA/cHRM chunks (%s)"), source.Details);
+					break;
+				case ICCProfileTransform::COLOR_SOURCE_JXL_ENCODING:
+					sSource = FormatString(_T("JPEG XL color encoding (%s)"), source.Details);
 					break;
 				case ICCProfileTransform::COLOR_SOURCE_EXIF_ADOBE_RGB:
 					sSource = CNLS::GetString(_T("Adobe RGB marked in EXIF data"));
@@ -165,8 +175,6 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 				default:
 					if (bProfile) {
 						sSource = CNLS::GetString(_T("embedded ICC profile"));
-					} else if (source.Source == ICCProfileTransform::COLOR_SOURCE_HDR) {
-						sSource = CNLS::GetString(_T("HDR transfer function (PQ or HLG) not supported, treated as sRGB"));
 					} else {
 						sSource = CNLS::GetString(_T("none, treated as sRGB"));
 					}

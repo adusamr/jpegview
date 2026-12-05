@@ -7,6 +7,7 @@
 #include "MaxImageDef.h"
 #include "ICCProfileTransform.h"
 #include "SettingsProvider.h"
+#include "NLS.h"
 #include "BasicProcessing.h"
 
 #include <stdexcept>
@@ -15,23 +16,27 @@
 // Color profile of a PNG image from its color chunks, in the order of priority of the PNG specification (3rd edition):
 // cICP, iCCP, sRGB, cHRM/gAMA. Empty if the image is sRGB or has no usable color information. Except for iCCP, the
 // chunks are only used with ImageColorProfile=true. libpng itself does not change the pixels for these chunks.
+// Sets the color source with what the chunk is recognized as and its values (the iCCP chunk: see CaptureProfile()).
 static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_infop info_ptr) {
 	std::vector<unsigned char> profile;
 	bool bUseChunks = CSettingsProvider::This().UseImageColorProfiles();
 
 	// cICP (coding independent code points, ITU-T H.273): RGB only (matrix coefficients 0), full range
+	CString sUnusedCICP; // cICP chunk that is not used: shown as color source if no other chunk is used
 	png_byte nPrimaries = 0, nTransfer = 0, nMatrix = 0, nFullRange = 0;
-	if (bUseChunks && png_get_cICP(png_ptr, info_ptr, &nPrimaries, &nTransfer, &nMatrix, &nFullRange) != 0 &&
-		nMatrix == 0 && nFullRange == 1) {
+	if (bUseChunks && png_get_cICP(png_ptr, info_ptr, &nPrimaries, &nTransfer, &nMatrix, &nFullRange) != 0) {
 		bool bSRGB = false;
-		profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer, &bSRGB);
-		if (!profile.empty() || bSRGB) {
-			if (!profile.empty()) {
-				ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CICP);
-			}
+		if (nMatrix == 0 && nFullRange == 1) {
+			profile = ICCProfileTransform::CreateProfileFromCICP(nPrimaries, nTransfer, &bSRGB);
+		}
+		bool bUsed = !profile.empty() || bSRGB;
+		CString sDetails = ICCProfileTransform::DescribeCICP(nPrimaries, nTransfer, nMatrix, nFullRange, bUsed);
+		if (bUsed) {
+			ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CICP, CString(), sDetails);
 			return profile;
 		}
 		// not supported (e.g. HDR transfer functions PQ and HLG): the other chunks are used
+		sUnusedCICP = sDetails;
 	}
 
 	// iCCP: embedded ICC profile
@@ -44,12 +49,29 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 		return profile;
 	}
 
-	// sRGB chunk, or no other color chunks
-	bool bGAMA = png_get_valid(png_ptr, info_ptr, PNG_INFO_gAMA) != 0;
-	bool bCHRM = png_get_valid(png_ptr, info_ptr, PNG_INFO_cHRM) != 0;
-	if (!bUseChunks || png_get_valid(png_ptr, info_ptr, PNG_INFO_sRGB) != 0 || (!bGAMA && !bCHRM)) {
+	// sRGB chunk: sRGB, no profile
+	int nIntent = 0;
+	if (bUseChunks && png_get_sRGB(png_ptr, info_ptr, &nIntent) != 0) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_PNG_SRGB, CString(),
+			CString(_T("sRGB, ")) + ICCProfileTransform::DescribeRenderingIntent(nIntent));
 		return profile;
 	}
+
+	// No usable color chunk: sRGB, the color source is the unused cICP chunk if there is one
+	auto noUsableChunk = [&](const CString& sGamaChrmDetails) {
+		if (!sUnusedCICP.IsEmpty()) {
+			ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_CICP, CString(), sUnusedCICP);
+		} else if (!sGamaChrmDetails.IsEmpty()) {
+			ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM, CString(), sGamaChrmDetails);
+		}
+		return std::vector<unsigned char>();
+	};
+	bool bGAMA = png_get_valid(png_ptr, info_ptr, PNG_INFO_gAMA) != 0;
+	bool bCHRM = png_get_valid(png_ptr, info_ptr, PNG_INFO_cHRM) != 0;
+	if (!bUseChunks || (!bGAMA && !bCHRM)) {
+		return noUsableChunk(CString());
+	}
+	CString sInvalid = CNLS::GetString(_T("invalid values, treated as sRGB"));
 
 	// gAMA: encoding exponent * 100000, the decoding exponent (the gamma of the profile) is the inverse.
 	// Without gAMA the sRGB tone curve is used (dGamma = 0).
@@ -58,7 +80,7 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 	if (bGAMA && png_get_gAMA_fixed(png_ptr, info_ptr, &nFileGamma) != 0 && nFileGamma > 0) {
 		dGamma = 100000.0 / nFileGamma;
 		if (dGamma < 0.2 || dGamma > 5.0) {
-			return profile; // implausible value
+			return noUsableChunk(sInvalid); // implausible value
 		}
 	}
 
@@ -66,12 +88,13 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 	double dWhiteX = 0.3127, dWhiteY = 0.3290, dRedX = 0.64, dRedY = 0.33, dGreenX = 0.30, dGreenY = 0.60, dBlueX = 0.15, dBlueY = 0.06;
 	bool bSRGBChromaticities = true;
 	png_fixed_point wx, wy, rx, ry, gx, gy, bx, by;
-	if (bCHRM && png_get_cHRM_fixed(png_ptr, info_ptr, &wx, &wy, &rx, &ry, &gx, &gy, &bx, &by) != 0) {
+	bool bChromaticities = bCHRM && png_get_cHRM_fixed(png_ptr, info_ptr, &wx, &wy, &rx, &ry, &gx, &gy, &bx, &by) != 0;
+	if (bChromaticities) {
 		const double dXY[8] = { wx / 100000.0, wy / 100000.0, rx / 100000.0, ry / 100000.0, gx / 100000.0, gy / 100000.0, bx / 100000.0, by / 100000.0 };
 		const double dSRGB[8] = { dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY };
 		for (int i = 0; i < 8; i++) {
 			if (dXY[i] <= 0.0 || dXY[i] >= 1.0) {
-				return profile; // invalid
+				return noUsableChunk(sInvalid); // invalid
 			}
 			if (fabs(dXY[i] - dSRGB[i]) > 0.01) {
 				bSRGBChromaticities = false;
@@ -80,10 +103,22 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 		dWhiteX = dXY[0]; dWhiteY = dXY[1]; dRedX = dXY[2]; dRedY = dXY[3]; dGreenX = dXY[4]; dGreenY = dXY[5]; dBlueX = dXY[6]; dBlueY = dXY[7];
 	}
 
+	// The values for the color source, e.g. "gamma 1.80, sRGB chromaticities"
+	CString sValues;
+	if (dGamma > 0.0) {
+		sValues.Format(CNLS::GetString(_T("gamma %.2f")), dGamma);
+	}
+	if (bChromaticities) {
+		if (!sValues.IsEmpty()) sValues += _T(", ");
+		sValues += CNLS::GetString(bSRGBChromaticities ? _T("sRGB chromaticities") : _T("other chromaticities"));
+	}
+
 	// Many programs write gAMA 1/2.2 (45455), with the sRGB chromaticities or without cHRM, for sRGB images. They are
 	// treated as sRGB like browsers do (the pure gamma 2.2 curve differs from the sRGB curve only in the shadows).
 	bool bSRGBGamma = dGamma == 0.0 || fabs(dGamma - 2.2) < 0.02;
 	if (bSRGBChromaticities && bSRGBGamma) {
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM, CString(),
+			sValues.IsEmpty() ? CString(_T("sRGB")) : _T("sRGB, ") + sValues);
 		return profile;
 	}
 	if (bSRGBChromaticities) {
@@ -99,7 +134,7 @@ static std::vector<unsigned char> GetPNGColorProfile(png_structp png_ptr, png_in
 	profile = ICCProfileTransform::CreateProfileFromChromaticities(dWhiteX, dWhiteY, dRedX, dRedY, dGreenX, dGreenY, dBlueX, dBlueY,
 		dGamma, sDescription);
 	if (!profile.empty()) {
-		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM);
+		ICCProfileTransform::SetColorSource(ICCProfileTransform::COLOR_SOURCE_GAMA_CHRM, CString(), sValues);
 	}
 	return profile;
 }
