@@ -46,7 +46,6 @@
 %s images	
 %s images (processed by Window Imaging Component - WIC)	
 'My Pictures' folder	Directorul 'My Pictures (Fotografiile Mele)'
-About JPEGView (32-bit version)...	
 About JPEGView (64-bit version)...	
 Acquisition date:	Data fotografierii:
 Actual size of image	Mărimea actuală a imaginii
@@ -497,7 +496,6 @@ Zoom to Selection	Măreşte selecţia
 //! %s camera raw images (embedded JPEGs only)
 //! %s images
 //! %s images (processed by Window Imaging Component - WIC)
-//! About JPEGView (32-bit version)...
 //! About JPEGView (64-bit version)...
 //! Alignment:
 //! All existing user settings will be preserved.

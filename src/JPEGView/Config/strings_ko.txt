@@ -46,7 +46,6 @@
 %s images	%s 이미지
 %s images (processed by Window Imaging Component - WIC)	%s 이미지 (Window Imaging Component - WIC에서 처리)
 'My Pictures' folder	'내 사진' 폴더
-About JPEGView (32-bit version)...	JPEGView (32비트 버전) 한국어 정보 - 번역: 비너스걸...
 About JPEGView (64-bit version)...	JPEGView (64비트 버전) 한국어 정보 - 번역: 비너스걸...
 Acquisition date:	촬영 날짜:
 Actual size of image	이미지의 실제 크기

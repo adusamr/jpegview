@@ -17,7 +17,6 @@ NOTE: Re-built libraries do not match 1:1 with previous builds.  The compiler pu
 These Python scripts are for maintenance of the `KeyMap.txt` in an automated fashion.
 
 * `keymap_generate_symbols_and_readme.py` - regenerates the defaults and symbols directly from source.
-* `keymap_convert_readme_xp_compat.py` - the `KeyMap-README.html` files use a CSS2 feature to separate the translation from the built-in table, this takes existing files and converts them to be XP-compatible (for XP releases ONLY!)
 
 ## strings_txt_*.py
 

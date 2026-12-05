@@ -46,7 +46,6 @@
 %s images	%s Bilder
 %s images (processed by Window Imaging Component - WIC)	%s Bilder (geöffnet mit Windows Imaging Component - WIC)
 'My Pictures' folder	Ordner 'Eigene Bilder'
-About JPEGView (32-bit version)...	Über JPEGView (32 Bit-Version)...
 About JPEGView (64-bit version)...	Über JPEGView (64 Bit-Version)...
 Acquisition date:	Aufnahmedatum:
 Actual size of image	Tatsächliche Bildgrösse

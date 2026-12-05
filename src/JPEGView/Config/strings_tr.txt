@@ -46,7 +46,6 @@
 %s images	%s görsel
 %s images (processed by Window Imaging Component - WIC)	%s görsel (Window Imaging Component - WIC tarafından işlenmiş)
 'My Pictures' folder	'Resimlerim' klasörü
-About JPEGView (32-bit version)...	JPEGView hakkında (32-bit sürümü)...
 About JPEGView (64-bit version)...	JPEGView hakkında (64-bit sürümü)...
 Acquisition date:	Oluşturulma tarihi:
 Actual size of image	Gerçek boyuta dön

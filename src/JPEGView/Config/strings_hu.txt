@@ -46,7 +46,6 @@
 %s images	%s kép
 %s images (processed by Window Imaging Component - WIC)	%s kép (a Window Imaging Component által feldolgozva – WIC)
 'My Pictures' folder	Saját képek' mappa
-About JPEGView (32-bit version)...	A JPEGView-ról (32 bites verzió)...
 About JPEGView (64-bit version)...	A JPEGView-ról (64 bites verzió)...
 Acquisition date:	Beszerzés dátuma:
 Actual size of image	A kép tényleges mérete

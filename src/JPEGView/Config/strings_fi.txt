@@ -46,7 +46,6 @@
 %s images	%s kuvia
 %s images (processed by Window Imaging Component - WIC)	%s kuvia (käsitelty Window Imaging -komponentilla)
 'My Pictures' folder	'Kuvat' -kansio
-About JPEGView (32-bit version)...	Tietoja JPEGViewista (32-bittinen versio)...
 About JPEGView (64-bit version)...	Tietoja JPEGViewista (64-bittinen versio)...
 Acquisition date:	Kuvauspäivämäärä:
 Actual size of image	Kuvan todellinen koko

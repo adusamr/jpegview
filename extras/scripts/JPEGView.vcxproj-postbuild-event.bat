@@ -18,10 +18,10 @@ IF /I "%~4" EQU "" (
 REM ----------- VARIABLES FROM Visual Studio -----------
 REM these match the order in the call from post-build event
 
-REM 32 or 64
+REM 64 (32-bit builds were removed)
 SET PLATFORM_ARCHITECTURE=%~1
 
-REM base name of the project, to detect if we're building the VS2017 version
+REM base name of the project
 SET PROJECT_NAME=%~2
 
 REM absolute path to src\JPEGView, with trailing "\"
@@ -60,15 +60,8 @@ echo ~ ErrorLevel: %ErrorLevel%
 
 
 REM ----------- COPY DLL FILES -----------
-REM qbnu standardized JPEGView's DLL structure which puts DLLs in either the bin (32-bit) or bin64 (64-bit) folders
-
-IF /I "%PROJECT_NAME%" EQU "JPEGView_VS2017" (
-	REM specifically for VS2017:  Currently, VS2017 project file is used to build the XP-version ONLY
-	REM the XP version does NOT support any of the new DLLs at this time
-	exit /b 0
-)
-
-REM all other projects files get DLLs...
+REM qbnu standardized JPEGView's DLL structure which puts DLLs in the bin64 folders (64-bit, the bin folders had the
+REM 32-bit DLLs)
 call :COPY_DLLS bit7z
 call :COPY_DLLS lcms2
 call :COPY_DLLS libavif
@@ -89,14 +82,9 @@ setlocal
 
 SET DEP_NAME=%~1
 
-REM set default as 32-bit version
-SET SRC_DIR=%PROJECT_DIR%%DEP_NAME%\bin
-IF /I "%PLATFORM_ARCHITECTURE%" EQU "64" (
-	REM append "64" to the 32-bit version path
-	SET SRC_DIR=%SRC_DIR%%PLATFORM_ARCHITECTURE%
-)
+SET SRC_DIR=%PROJECT_DIR%%DEP_NAME%\bin64
 
-echo + XCopy %PLATFORM_ARCHITECTURE%-bit DLLs for "%DEP_NAME%" if needed ...
+echo + XCopy DLLs for "%DEP_NAME%" if needed ...
 xcopy "%SRC_DIR%\*.dll" "%OUT_DIR_FULL_PATH%" /Y /D
 echo ~ ErrorLevel: %ErrorLevel%
 REM license files that come with the DLLs (7-Zip-Extra-License.txt, see .github\actions\build-solution\action.yml)

@@ -46,7 +46,6 @@
 %s images	%s slike
 %s images (processed by Window Imaging Component - WIC)	%s slika (obrađeno pomoću Window Imaging Component - WIC)
 'My Pictures' folder	Folder 'My Pictures'
-About JPEGView (32-bit version)...	O JPEGView programu (32-bitna verzija)...
 About JPEGView (64-bit version)...	O JPEGView programu (64-bitna verzija)...
 Acquisition date:	Datum pribavljanja:
 Actual size of image	Stvarna veličina slike

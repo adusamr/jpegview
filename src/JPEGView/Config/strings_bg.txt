@@ -46,7 +46,6 @@
 %s images	%s изображения
 %s images (processed by Window Imaging Component - WIC)	%s изображения (обработени от Window Imaging Component - WIC)
 'My Pictures' folder	Папка 'Моите Снимки'
-About JPEGView (32-bit version)...	За JPEGView (32-битова версия)...
 About JPEGView (64-bit version)...	За JPEGView (64-битова версия)...
 Acquisition date:	Дата на заснемане:
 Actual size of image	Действителен размер на изображението

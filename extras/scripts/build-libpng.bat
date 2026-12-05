@@ -16,28 +16,13 @@ REM cleanup
 call :CLEANUP
 
 REM build libraries
-call :BUILD_PNG x86 Win32
-IF ERRORLEVEL 1 exit /b 1
 call :BUILD_PNG x64 x64
 IF ERRORLEVEL 1 exit /b 1
 
 
 REM copy the libs over
 mkdir "%EXPORT_DIR%\include"
-mkdir "%EXPORT_DIR%\lib"
 mkdir "%EXPORT_DIR%\lib64"
-
-copy /y "%LIBPNG_BUILD_DIR%\x86\libpng18_static.lib" "%EXPORT_DIR%\lib\"
-IF ERRORLEVEL 1 (
-	echo Failed copy "%LIBPNG_BUILD_DIR%\x86\libpng18_static.lib" "%EXPORT_DIR%\lib\"
-	exit /b 1
-)
-
-copy /y "%ZLIB_BUILD_DIR%\x86\libzs.lib" "%EXPORT_DIR%\lib\zlib.lib"
-IF ERRORLEVEL 1 (
-	echo Failed copy "%ZLIB_BUILD_DIR%\x86\libzs.lib" "%EXPORT_DIR%\lib\zlib.lib"
-	exit /b 1
-)
 
 copy /y "%LIBPNG_BUILD_DIR%\x64\libpng18_static.lib" "%EXPORT_DIR%\lib64\"
 IF ERRORLEVEL 1 (

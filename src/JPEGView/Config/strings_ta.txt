@@ -46,7 +46,6 @@
 %s images		%s படங்கள்
 %s images (processed by Window Imaging Component - WIC)		%s படங்கள் (சாளர இமேஜிங் உபகரணத்தால் செயலாக்கப்பட்டது - WIC)
 'My Pictures' folder		'எனது படங்கள்' கோப்புறை
-About JPEGView (32-bit version)...		JPEGView (32-பிட் பதிப்பு) பற்றி...
 About JPEGView (64-bit version)...		JPEGView (64-பிட் பதிப்பு) பற்றி...
 Acquisition date:		கையகப்படுத்தும் தேதி:
 Actual size of image		படத்தின் உண்மையான அளவு

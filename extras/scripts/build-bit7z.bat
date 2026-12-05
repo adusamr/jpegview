@@ -18,9 +18,6 @@ IF EXIST "%XLIB_DIR%\lib" (
 )
 
 
-call :BUILD_COPY_BIT7Z x86 Win32 ""
-IF ERRORLEVEL 1 exit /b 1
-
 call :BUILD_COPY_BIT7Z x64 x64 "64"
 IF ERRORLEVEL 1 exit /b 1
 

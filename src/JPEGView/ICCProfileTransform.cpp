@@ -10,9 +10,8 @@
 #include <math.h>
 
 
-#ifndef WINXP
 
-// This define is necessary for 32-bit builds to work, for some reason
+// lcms2 is linked as a DLL (lcms2.dll): CMS_DLL declares its functions as imported from it
 #define CMS_DLL
 #include "lcms2.h"
 #define TYPE_LabA_8 (COLORSPACE_SH(PT_Lab)|EXTRA_SH(1)|CHANNELS_SH(3)|BYTES_SH(1))
@@ -1859,87 +1858,6 @@ DisplayRenderTransformPtr CDisplayColorProfile::GetRenderTransform(const ICCProf
 	return transform;
 }
 
-#else
-
-// stub out lcms2 methods in an elegant way in XP build, as per suggestion https://github.com/sylikc/jpegview/commit/4b62f07e2a147a04a5014a5711d159670162e799#commitcomment-102738193
-
-void* ICCProfileTransform::CreateTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) {
-	return NULL;
-}
-
-bool ICCProfileTransform::DoTransform(void* /* transform */, const void* /* inputBuffer */, void* /* outputBuffer */, unsigned int /* width */, unsigned int /* height */, unsigned int /* stride */) {
-	return false;
-}
-
-void ICCProfileTransform::DeleteTransform(void* /* transform */) { }
-
-void* ICCProfileTransform::CreateLabTransform(PixelFormat /* format */) {
-	return NULL;
-}
-
-bool ICCProfileTransform::KeepEmbeddedColorSpace() { return false; }
-void ICCProfileTransform::ResetCapturedProfile() { }
-void ICCProfileTransform::SetColorSource(EColorSource /* eSource */, const CString& /* sProfileName */, const CString& /* sDetails */) { }
-ICCProfileTransform::CColorSource ICCProfileTransform::GetColorSource() { return CColorSource(); }
-ICCProfilePtr ICCProfileTransform::GetCapturedProfile() { return ICCProfilePtr(); }
-void ICCProfileTransform::SetCapturedProfile(const ICCProfilePtr& /* profile */) { }
-bool ICCProfileTransform::CaptureProfile(const void* /* profile */, unsigned int /* size */) { return false; }
-bool ICCProfileTransform::IsRGBProfile(const void* /* profile */, unsigned int /* size */) { return false; }
-bool ICCProfileTransform::IsAvailable() { return false; }
-bool ICCProfileTransform::ConvertToSRGB(const ICCProfilePtr& /* profile */, void* /* pixels */, int /* width */, int /* height */, int /* bytesPerPixel */) { return false; }
-ToneCurveLUTPtr ICCProfileTransform::GetToneCurveLUT(const ICCProfilePtr& /* profile */) { return ToneCurveLUTPtr(); }
-std::vector<unsigned char> ICCProfileTransform::CreateProfileFromChromaticities(double, double, double, double, double, double, double, double, double, const wchar_t*) { return std::vector<unsigned char>(); }
-ICCProfilePtr ICCProfileTransform::GetAdobeRGBProfile() { return ICCProfilePtr(); }
-CString ICCProfileTransform::GetProfileName(const ICCProfilePtr& /* profile */) { return CString(); }
-CString ICCProfileTransform::GetProfileName(const void* /* profile */, unsigned int /* size */) { return CString(); }
-ICCProfileTransform::EProfileModel ICCProfileTransform::GetProfileModel(const ICCProfilePtr& /* profile */) { return PROFILE_MODEL_NONE; }
-bool ICCProfileTransform::IsCMYKProfile(const void* /* profile */, unsigned int /* size */) { return false; }
-void* ICCProfileTransform::CreateWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
-void* ICCProfileTransform::CreateCMYKToSRGBTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */) { return NULL; }
-bool ICCProfileTransform::CaptureWideGamutProfile() { return false; }
-bool ICCProfileTransform::KeepPrecisePixels() { return false; }
-bool ICCProfileTransform::UseLinearFloatWorkingSpace() { return false; }
-ICCProfilePtr ICCProfileTransform::GetLinearWorkingProfile() { return ICCProfilePtr(); }
-ICCProfilePtr ICCProfileTransform::GetWideGamutWorkingProfile() { return ICCProfilePtr(); }
-bool ICCProfileTransform::NeedsWorkingSpaceConversion(const ICCProfilePtr& /* profile */) { return false; }
-void* ICCProfileTransform::ConvertToWorkingSpace(const ICCProfilePtr& /* profile */, const void* /* pixels */, int /* width */, int /* height */, int /* nBytesPerPixel */, bool /* bLinearFloat */) { return NULL; }
-void* ICCProfileTransform::DoPreciseWideGamutTransform(const void* /* profile */, unsigned int /* size */, PixelFormat /* format */,
-	const void* /* inputBuffer */, void* /* outputBuffer */, unsigned int /* width */, unsigned int /* height */, unsigned int /* stride */) { return NULL; }
-std::vector<unsigned char> ICCProfileTransform::CreateProfileFromCICP(int /* colorPrimaries */, int /* transferCharacteristics */, bool* pbSRGB) {
-	if (pbSRGB != NULL) *pbSRGB = false;
-	return std::vector<unsigned char>();
-}
-CString ICCProfileTransform::DescribeCICP(int /* colorPrimaries */, int /* transferCharacteristics */, int /* matrixCoefficients */, int /* fullRange */, bool /* bUsed */) {
-	return CString();
-}
-CString ICCProfileTransform::DescribeRenderingIntent(int /* nIntent */) { return CString(); }
-
-void* CDisplayColorProfile::sm_transform = NULL;
-std::vector<unsigned char> CDisplayColorProfile::sm_displayProfile;
-bool CDisplayColorProfile::sm_bEnabled = false;
-CDisplayColorProfile::ESRGBReason CDisplayColorProfile::sm_eSRGBReason = CDisplayColorProfile::SRGB_NoProfile;
-std::vector<CDisplayColorProfile::EmbeddedTransform> CDisplayColorProfile::sm_embeddedTransforms;
-HMONITOR CDisplayColorProfile::sm_hMonitor = NULL;
-bool CDisplayColorProfile::sm_bValid = false;
-unsigned int CDisplayColorProfile::sm_nTransformGeneration = 1;
-CString CDisplayColorProfile::sm_sProfileName;
-bool CDisplayColorProfile::sm_bProfileLUT = false;
-
-bool CDisplayColorProfile::Update(HWND /* hWnd */) { return false; }
-void CDisplayColorProfile::Invalidate() { }
-bool CDisplayColorProfile::IsActive() { return false; }
-void* CDisplayColorProfile::GetTransform(const ICCProfilePtr& /* profile */) { return NULL; }
-bool CDisplayColorProfile::Apply(void* /* transform */, const void* /* pSource */, void* /* pTarget */, int /* nWidth */, int /* nHeight */) { return false; }
-void CDisplayColorProfile::DeleteDisplayTransform() { }
-void CDisplayColorProfile::CreateDisplayTransform(HMONITOR /* hMonitor */) { }
-void CDisplayColorProfile::UpdateRenderState() { }
-DisplayRenderTransformPtr CDisplayColorProfile::GetRenderTransform(const ICCProfilePtr& /* profile */) { return DisplayRenderTransformPtr(); }
-CDisplayRenderTransform::~CDisplayRenderTransform() { }
-void CDisplayRenderTransform::Convert(float* /* pSource */, unsigned char* /* pTarget */, int /* nPixels */) const { }
-void CDisplayRenderTransform::SetMatrixShaper(const double* /* matrix */, const double* /* offset */, const std::vector<float>* /* curves */) { }
-void CDisplayRenderTransform::ConvertMatrixShaper(const float* /* rgb */, float* /* display */) const { }
-
-#endif
 
 ///////////////////////////////////////////////////////////////////////////////////
 // CDisplayColorDIBCache

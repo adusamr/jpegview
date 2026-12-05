@@ -47,7 +47,6 @@
 %s images	%s 圖片
 %s images (processed by Window Imaging Component - WIC)	%s 圖片（由Windows映像組件-WIC處理）
 'My Pictures' folder	“圖片”文件夾
-About JPEGView (32-bit version)...	關於JPEGView（32位版本）...
 About JPEGView (64-bit version)...	關於JPEGView（64位版本）...
 Acquisition date:	獲取日期：
 Actual size of image	圖片實際大小

@@ -13,14 +13,7 @@
 
 static LPCTSTR GetSIMDModeString() {
 	Helpers::CPUType cpuType = CSettingsProvider::This().AlgorithmImplementation();
-	if (cpuType == Helpers::CPU_SSE) {
-		return _T("128-bit SSE2");
-	} else if (cpuType == Helpers::CPU_AVX2) {
-		return _T("256-bit AVX2");
-	}
-	else {
-		return _T("none (no high quality resampling)");
-	}
+	return (cpuType == Helpers::CPU_AVX2) ? _T("256-bit AVX2") : _T("128-bit SSE2");
 }
 
 static CString GetReadmeFileName() {
@@ -324,17 +317,9 @@ LRESULT CAboutDlg::OnInitDialog(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lPara
 
 #ifdef _DEBUG
 	// the debug version does not require localized title strings
-#ifdef _WIN64
 	LPCTSTR sTitle = _T("About JPEGView (Debug version, 64-bit)...");
 #else
-	LPCTSTR sTitle = _T("About JPEGView (Debug version, 32-bit)...");
-#endif
-#else
-#ifdef _WIN64
 	LPCTSTR sTitle = CNLS::GetString(_T("About JPEGView (64-bit version)..."));
-#else
-	LPCTSTR sTitle = CNLS::GetString(_T("About JPEGView (32-bit version)..."));
-#endif
 #endif
 	this->SetWindowText(sTitle);
 

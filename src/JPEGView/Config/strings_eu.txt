@@ -46,7 +46,6 @@
 %s images	%s irudiak
 %s images (processed by Window Imaging Component - WIC)	%s irudi (Window Imaging Component - WIC-rekin prozesatuta)
 'My Pictures' folder	'Nire Argazkiak' agiritegia
-About JPEGView (32-bit version)...	JPEGView-ri buruz (32 biteko bertsioa)...
 About JPEGView (64-bit version)...	JPEGView-ri buruz (64 biteko bertsioa)...
 Acquisition date:	Erosketa eguna:
 Actual size of image	Irudiaren oraingo neurria

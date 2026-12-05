@@ -61,9 +61,8 @@ runs:
       run: |
         # 7za.dll reads the 7z format only and has no RAR code (7z.dll has, under the unRAR license, which is not
         # compatible with the GPL). 7-Zip Extra is licensed under the GNU LGPL, its License.txt is shipped with it.
-        $dir = if ("${{ inputs.platform-arch }}" -eq "x64") { "bin64" } else { "bin" }
-        $inner = if ("${{ inputs.platform-arch }}" -eq "x64") { "x64/7za.dll" } else { "7za.dll" }
-        $dest = "src/JPEGView/bit7z/$dir"
+        $inner = "x64/7za.dll"
+        $dest = "src/JPEGView/bit7z/bin64"
         if (-not (Test-Path "$dest/7za.dll")) {
           $tmp = "$env:RUNNER_TEMP/7zip-extra"
           New-Item -ItemType Directory -Force -Path $dest, $tmp | Out-Null

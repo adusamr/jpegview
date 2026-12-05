@@ -93,8 +93,17 @@ Changes:
   linear light (also in the Resize command), and the resampled view was converted to the display when painted. Every
   64-bit CPU has SSE2, so high quality resampling now always uses the SSE or AVX2 code (linear light, converted to the
   display while resampling with PreciseDisplayColors=true). A CPUType=Generic or CPUType=MMX still in an INI file is
-  read like an unknown value, i.e. as AutoDetect. Only on a CPU without SSE2 (possible with a 32-bit build on very old
-  CPUs) the views are not resampled with high quality and the Resize command uses point sampling.
+  read like an unknown value, i.e. as AutoDetect.
+Build:
+- 32-bit support was removed. 32-bit builds were not provided anymore since 26.11.1, and the 32-bit version did not
+  compile anymore: its SSE filter code (inline assembly) had not been changed for PreciseDisplayColors. Removed: the
+  Win32 configurations of the solution and the projects, the 32-bit libraries and DLLs (the lib and bin folders), the
+  32-bit code (SSE filter, CPU detection, the smaller size limits for image files), the 32-bit builds in the build
+  scripts and in the installer, and the WinXP build (JPEGView_VS2017.sln, whose JPEGView project file was already
+  missing, WICLoader_VS2017.vcxproj and the code for it, e.g. stubs for Little CMS). Also removed: the CPU type
+  without SSE2, which only the 32-bit version could detect and which had no high quality resampling. The installer is
+  64-bit only: on 32-bit Windows it says that the product requires 64-bit Windows (before, it said to install the
+  32-bit version).
 
 [26.12.0] 2026-12-01
 New features:

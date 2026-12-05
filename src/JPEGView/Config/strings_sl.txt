@@ -46,7 +46,6 @@
 %s images	%s slik
 %s images (processed by Window Imaging Component - WIC)	%s slik (obdelanih z Window Imaging Component - WIC)
 'My Pictures' folder	Mapa 'Moje slike'
-About JPEGView (32-bit version)...	Vizitka JPEGView (32-bitna različica)...
 About JPEGView (64-bit version)...	Vizitka JPEGView (64-bitna različica)...
 Acquisition date:	Datum pridobitve:
 Actual size of image	Dejanska velikost slike

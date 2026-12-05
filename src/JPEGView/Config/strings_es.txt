@@ -46,7 +46,6 @@
 %s images	%s Imágenes
 %s images (processed by Window Imaging Component - WIC)	%s Imágenes (Procesadas por Windows Imaging Component - WIC)
 'My Pictures' folder	Carpeta 'Mis imágenes'
-About JPEGView (32-bit version)...	Acerca JPEGView (Versión 32 Bit)...
 About JPEGView (64-bit version)...	Acerca JPEGView (Versión 64 Bit)...
 Acquisition date:	Fecha de adquisición:
 Actual size of image	Tamaño actual de la imagen

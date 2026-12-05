@@ -53,7 +53,6 @@
 %s images	‫صور %s‬
 %s images (processed by Window Imaging Component - WIC)	‫صور %s (تتم معالجتها بواسطة Windows Imaging Component - WIC)‬
 'My Pictures' folder	‫مجلد «صوري»‬
-About JPEGView (32-bit version)...	‫حول JPEGView (إصدار 32 بت)...‬
 About JPEGView (64-bit version)...	‫حول JPEGView (إصدار 64 بت)...‬
 Acquisition date:	‫تاريخ الالتقاط:‬
 Actual size of image	‫الحجم الفعلي للصورة‬

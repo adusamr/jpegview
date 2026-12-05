@@ -49,7 +49,6 @@
 %s images	%s 個の画像
 %s images (processed by Window Imaging Component - WIC)	%s 個の画像 (Windows Imaging - WIC で処理)
 'My Pictures' folder	「ピクチャ」フォルダ
-About JPEGView (32-bit version)...	JPEGView (32bit版)について...
 About JPEGView (64-bit version)...	JPEGView (64bit版)について...
 Acquisition date:	撮影日時:
 Actual size of image	実際の画像サイズ

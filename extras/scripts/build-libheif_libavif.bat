@@ -46,19 +46,6 @@ py.exe -m pip install -U meson ninja
 REM libavif only depends on dav1d
 REM libheif depends on dav1d and libde
 
-call :BUILD_COPY_DAV1D x86 ""
-IF ERRORLEVEL 1 exit /b 1
-
-call :BUILD_COPY_LIBAVIF x86 ""
-IF ERRORLEVEL 1 exit /b 1
-
-call :BUILD_COPY_LIBDE x86 Win32 ""
-IF ERRORLEVEL 1 exit /b 1
-
-call :BUILD_COPY_LIBHEIF x86 Win32 ""
-IF ERRORLEVEL 1 exit /b 1
-
-
 call :BUILD_COPY_DAV1D x64 "64"
 IF ERRORLEVEL 1 exit /b 1
 

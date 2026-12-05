@@ -12,9 +12,6 @@ IF EXIST "%XOUT_DIR%" (
 	IF ERRORLEVEL 1 exit /b 1
 )
 
-call :BUILD_COPY_JXL x86 Win32 ""
-IF ERRORLEVEL 1 exit /b 1
-
 call :BUILD_COPY_JXL x64 x64 "64"
 IF ERRORLEVEL 1 exit /b 1
 

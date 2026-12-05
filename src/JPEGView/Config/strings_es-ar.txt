@@ -46,7 +46,6 @@
 %s images	
 %s images (processed by Window Imaging Component - WIC)	
 'My Pictures' folder	Carpeta 'Mis imágenes'
-About JPEGView (32-bit version)...	
 About JPEGView (64-bit version)...	
 Acquisition date:	Fecha de adquisición:
 Actual size of image	Tamaño actual de la imagen
@@ -497,7 +496,6 @@ Zoom to Selection	Zoom a selección
 //! %s camera raw images (embedded JPEGs only)
 //! %s images
 //! %s images (processed by Window Imaging Component - WIC)
-//! About JPEGView (32-bit version)...
 //! About JPEGView (64-bit version)...
 //! Alignment:
 //! All existing user settings will be preserved.

@@ -23,9 +23,6 @@ IF ERRORLEVEL 1 (
 	)
 )
 
-call :BUILD_COPY_JPEGT x86 lib
-IF ERRORLEVEL 1 exit /b 1
-
 call :BUILD_COPY_JPEGT x64 lib64
 IF ERRORLEVEL 1 exit /b 1
 

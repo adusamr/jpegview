@@ -34,17 +34,6 @@ static void RotateInplace(const CSize& imageSize, double& dX, double& dY, double
 	dY = dYr;
 }
 
-static bool SupportsSIMD(Helpers::CPUType cpuType) {
-	switch (cpuType)
-	{
-	case Helpers::CPU_SSE:
-	case Helpers::CPU_AVX2:
-		return true;
-	default:
-		return false;
-	}
-}
-
 static CBasicProcessing::SIMDArchitecture ToSIMDArchitecture(Helpers::CPUType cpuType) {
 	switch (cpuType)
 	{
@@ -614,8 +603,8 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 	// The 16 bit copy in the wide gamut working space is decoded with the sRGB tone curve, not with the image profile's curves
 	const CToneCurveLUT* pDisplayToneCurves = (bPrecisePixels && m_ePreciseFormat == PRECISE_WORKING_SPACE_BGR16) ? NULL : m_pToneCurveLUT.get();
 
-	// High quality resampling needs SIMD (AVX2/SSE), which every 64 bit CPU has (see Helpers::ProbeCPU())
-	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && !(eResizeType == NoResize) && SupportsSIMD(cpu)) {
+	// High quality resampling (SIMD: AVX2 or SSE2, see Helpers::ProbeCPU())
+	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && !(eResizeType == NoResize)) {
 		// For strong downscaling, the cached half size image can be used as source (IntermediateDownsampling=true:
 		// nearly the same result, faster when resampling the same image again, see GetHalfSizeSource())
 		CSize sourceSize(m_nOrigWidth, m_nOrigHeight);
@@ -677,11 +666,8 @@ const void* CJPEGImage::GetHalfSizeSource(CSize fullTargetSize) {
 
 	// Catmull-Rom has a flat pass band and good stop band for 2:1 and only tiny negative lobes (about 5% overshoot,
 	// clipped when stored as 8 bit). The user selected filter is applied in the second step only.
-	// Only called by the high quality resampling in Resample(), which needs SIMD.
+	// Only called by the high quality resampling in Resample().
 	Helpers::CPUType cpu = CSettingsProvider::This().AlgorithmImplementation();
-	if (!SupportsSIMD(cpu)) {
-		return NULL;
-	}
 	CSize origSize(m_nOrigWidth, m_nOrigHeight);
 	m_pHalfSizePixels = CBasicProcessing::SampleDown_HQ_SIMD(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
 		m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
@@ -696,8 +682,7 @@ void* CJPEGImage::InternalResize(void* pixels, int channels, EResizeFilter filte
 	EResizeType eResizeType = GetResizeType(targetSize, sourceSize);
 	Helpers::CPUType cpu = CSettingsProvider::This().AlgorithmImplementation();
 
-	// the high quality filters need SIMD (AVX2/SSE), which every 64 bit CPU has (see Helpers::ProbeCPU())
-	if (filter == Resize_PointFilter || !SupportsSIMD(cpu)) {
+	if (filter == Resize_PointFilter) {
 		return CBasicProcessing::PointSample(targetSize, CPoint(0, 0), targetSize, sourceSize, pixels, channels);
 	}
 
@@ -892,7 +877,7 @@ DisplayRenderTransformPtr CJPEGImage::GetDisplayRenderTransform(EProcessingFlags
 	bool bNoRotationOrTrapezoid = fabs(dRotation) <= 1e-6 && pTrapezoid == NULL;
 	// Same conditions as for the high quality SIMD resampling in Resample(), only then the resampler converts to the display
 	bool bHQSIMDResampling = GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && eResizeType != NoResize &&
-		SupportsSIMD(sp.AlgorithmImplementation()) && bNoRotationOrTrapezoid;
+		bNoRotationOrTrapezoid;
 	// 1:1: the pixels are copied and converted with the same transform (CBasicProcessing::CopyToDisplay()), whatever the
 	// resampling quality, so the colors do not change while panning with low quality
 	bool bOneToOne = eResizeType == NoResize && bNoRotationOrTrapezoid;
@@ -925,8 +910,7 @@ CJPEGImage::EViewKind CJPEGImage::GetViewKind() const {
 	if (bNoResize) {
 		return (fabs(m_dRotationLQ) > 1e-3) ? VIEW_NOT_HIGH_QUALITY : VIEW_ONE_TO_ONE;
 	}
-	bool bHighQuality = GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) &&
-		SupportsSIMD(CSettingsProvider::This().AlgorithmImplementation());
+	bool bHighQuality = GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling);
 	return bHighQuality ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
 }
 

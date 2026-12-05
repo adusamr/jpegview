@@ -47,7 +47,6 @@
 %s images	%s images
 %s images (processed by Window Imaging Component - WIC)	%s images (traitées avec Windows Imaging Component - WIC)
 'My Pictures' folder	Dossier 'Images'
-About JPEGView (32-bit version)...	À propos de JPEGView (version 32 bits)...
 About JPEGView (64-bit version)...	À propos de JPEGView (version 64 bits)...
 Acquisition date:	Date d'acquisition :
 Actual size of image	Taille réelle de l'image

@@ -13,9 +13,6 @@ IF /I "%XVS_INIT_VER%" NEQ "" (
 )
 
 
-call :BUILD_COPY_LCMS x86 Win32 ""
-IF ERRORLEVEL 1 exit /b 1
-
 call :BUILD_COPY_LCMS x64 x64 "64"
 IF ERRORLEVEL 1 exit /b 1
 
@@ -41,7 +38,7 @@ call "%~dp0vs-init.bat" %1
 
 pushd "%XLIB_DIR%"
 
-REM delete any previous build files. This is neccessary since x86 and x64 version are written to the same folder.
+REM delete any previous build files
 del "bin\lcms2.*" 2>nul
 
 msbuild /t:lcms2_DLL /p:Platform=%2 /p:Configuration=Release .\Projects\VC%XVS_VER%\lcms2.sln
@@ -59,28 +56,13 @@ REM ============================================================================
 
 :CLEANUP
 
-IF EXIST "%XLIB_DIR%\Projects\VC2019\lcms2_DLL\Release_Win32" (
-	rmdir /s/q "%XLIB_DIR%\Projects\VC2019\lcms2_DLL\Release_Win32"
-	IF ERRORLEVEL 1 exit /b 1
-)
-
 IF EXIST "%XLIB_DIR%\Projects\VC2019\lcms2_DLL\Release_x64" (
 	rmdir /s/q "%XLIB_DIR%\Projects\VC2019\lcms2_DLL\Release_x64"
 	IF ERRORLEVEL 1 exit /b 1
 )
 
-IF EXIST "%XLIB_DIR%\Projects\VC2022\lcms2_DLL\Release_Win32" (
-	rmdir /s/q "%XLIB_DIR%\Projects\VC2022\lcms2_DLL\Release_Win32"
-	IF ERRORLEVEL 1 exit /b 1
-)
-
 IF EXIST "%XLIB_DIR%\Projects\VC2022\lcms2_DLL\Release_x64" (
 	rmdir /s/q "%XLIB_DIR%\Projects\VC2022\lcms2_DLL\Release_x64"
-	IF ERRORLEVEL 1 exit /b 1
-)
-
-IF EXIST "%XLIB_DIR%\Projects\VC2026\lcms2_DLL\Release_Win32" (
-	rmdir /s/q "%XLIB_DIR%\Projects\VC2026\lcms2_DLL\Release_Win32"
 	IF ERRORLEVEL 1 exit /b 1
 )
 

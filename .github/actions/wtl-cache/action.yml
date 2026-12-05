@@ -65,6 +65,6 @@ runs:
 
       # had to do it this way because:
       # didn't work for some reason
-      #msbuild.exe /property:AdditionalIncludePaths="${{ inputs.wtl-folder }}\Include" /property:Platform=Win32 JPEGView.sln
-      #msbuild.exe /property:IncludePath="${{ inputs.wtl-folder }}\Include" /property:Platform=Win32 JPEGView.sln
+      #msbuild.exe /property:AdditionalIncludePaths="${{ inputs.wtl-folder }}\Include" /property:Platform=x64 JPEGView.sln
+      #msbuild.exe /property:IncludePath="${{ inputs.wtl-folder }}\Include" /property:Platform=x64 JPEGView.sln
       # https://stackoverflow.com/questions/60516987/msbuild-2019-ignores-include-environment-variable

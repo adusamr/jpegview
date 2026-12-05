@@ -46,7 +46,6 @@
 %s images	%s obrázkov
 %s images (processed by Window Imaging Component - WIC)	%s obrázkov (spracovaných súčasťou Window Imaging Component - WIC)
 'My Pictures' folder	Priečinok 'Moje obrázky'
-About JPEGView (32-bit version)...	O programe JPEGView (32-bitovej verzii)...
 About JPEGView (64-bit version)...	O programe JPEGView (64-bitovej verzii)...
 Acquisition date:	Dátum získania:
 Actual size of image	Aktuálna veľkosť obrázka

@@ -46,7 +46,6 @@
 %s images	
 %s images (processed by Window Imaging Component - WIC)	
 'My Pictures' folder	тэчка "My Pictures"
-About JPEGView (32-bit version)...	
 About JPEGView (64-bit version)...	
 Acquisition date:	Дата:
 Actual size of image	Сапраўдны памер выявы
@@ -495,7 +494,6 @@ Zoom to Selection	На ўвесь экран
 //! %s camera raw images (embedded JPEGs only)
 //! %s images
 //! %s images (processed by Window Imaging Component - WIC)
-//! About JPEGView (32-bit version)...
 //! About JPEGView (64-bit version)...
 //! Alignment:
 //! All existing user settings will be preserved.

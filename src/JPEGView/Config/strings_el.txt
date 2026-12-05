@@ -46,7 +46,6 @@
 %s images	%s εικόνες
 %s images (processed by Window Imaging Component - WIC)	%s εικόνες (επεξεργασία από το Window Imaging Component - WIC)
 'My Pictures' folder	Φάκελος 'Οι εικόνες μου'
-About JPEGView (32-bit version)...	Σχετικά με το JPEGView (έκδοση 32-bit)...
 About JPEGView (64-bit version)...	Σχετικά με το JPEGView (έκδοση 64-bit)...
 Acquisition date:	Ημερομηνία λήψης:
 Actual size of image	Πραγματικό μέγεθος

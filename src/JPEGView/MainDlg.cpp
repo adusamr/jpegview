@@ -724,8 +724,6 @@ LRESULT CMainDlg::OnPaint(UINT /*uMsg*/, WPARAM /*wParam*/, LPARAM /*lParam*/, B
     
     		if (cpu == Helpers::CPU_Unknown)
     			swprintf(sCPU,64,TEXT("%s"), TEXT("Unknown"));
-    		else if (cpu == Helpers::CPU_Generic)
-    			swprintf(sCPU,64,TEXT("%s"), TEXT("Generic"));
     		else if (cpu == Helpers::CPU_SSE)
     			swprintf(sCPU,64,TEXT("%s"), TEXT("SSE2 (128 bit)"));
     		else if (cpu == Helpers::CPU_AVX2)

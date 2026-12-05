@@ -12,9 +12,6 @@ IF EXIST "%XOUT_DIR%" (
 	IF ERRORLEVEL 1 exit /b 1
 )
 
-call :BUILD_COPY_WEBP x86 lib
-IF ERRORLEVEL 1 exit /b 1
-
 call :BUILD_COPY_WEBP x64 lib64
 IF ERRORLEVEL 1 exit /b 1
 

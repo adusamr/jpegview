@@ -300,7 +300,6 @@ void GetZoomParameters(float & fZoom, CPoint & offsets, CSize imageSize, CSize w
 	offsets = CPoint(nOffsetX, nOffsetY);
 }
 
-#ifdef _WIN64
 static CPUType ProbeSSEorAVX2() {
 	__try {
 		// check if CPU supports AVX and the xgetbv instruction
@@ -327,7 +326,6 @@ static CPUType ProbeSSEorAVX2() {
 		return CPU_SSE;
 	}
 }
-#endif
 
 CPUType ProbeCPU(void) {
 	static CPUType cpuType = CPU_Unknown;
@@ -335,39 +333,15 @@ CPUType ProbeCPU(void) {
 		return cpuType;
 	}
 
-#ifdef _WIN64
-	return ProbeSSEorAVX2(); // 64 bit always supports at least SSE
-#else
-	// Structured exception handling is mandatory, try/catch(...) does not catch such severe stuff.
-	cpuType = CPU_Generic;
-	__try {
-		uint32 FeatureMask;
-		_asm {
-			mov eax, 1
-			cpuid
-			mov FeatureMask, edx
-		}
-		if ((FeatureMask & (1 << 26)) != 0) {
-			cpuType = CPU_SSE; // this means SSE2
-		}
-		// else no SIMD: the high quality resampling needs SSE2 (the MMX implementation was removed)
-	} __except ( EXCEPTION_EXECUTE_HANDLER ) {
-		// even CPUID is not supported, use generic code
-		return cpuType;
-	}
+	cpuType = ProbeSSEorAVX2(); // every 64 bit CPU supports at least SSE2
 	return cpuType;
-#endif
 }
 
 // returns if the CPU supports some form of hardware multiprocessing, e.g. hyperthreading or multicore
-static bool CPUSupportsHWMultiprocessing(void) {   
-	if (ProbeCPU() >= CPU_SSE) {
-		int output[4];
-		__cpuid(output, 1);
-		return (output[3] & 0x10000000);
-	} else {
-		return false;
-	}  
+static bool CPUSupportsHWMultiprocessing(void) {
+	int output[4];
+	__cpuid(output, 1);
+	return (output[3] & 0x10000000);
 }
 
 int NumCoresPerPhysicalProc(void) {
