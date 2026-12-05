@@ -183,16 +183,17 @@ static CString GetProcessingText(CJPEGImage* pImage, const CDisplayRenderTransfo
 
 // What JPEGView knows about the colors of the current image and how it converts them to the display: the settings for
 // it, the file size and the dimensions, the color source of the image (see ICCProfileTransform::EColorSource), its
-// profile, how the current view decodes the pixels to linear light, how its colors are calculated (see
-// GetProcessingText()), the display profile and how the pixels are converted to the display (matrix/TRC fast path
-// or Little CMS in floating point with PreciseDisplayColors=true, see SetMatrixShaper() in ICCProfileTransform.cpp, or
-// Little CMS in 8 bit when painted).
+// profile, how the current view decodes the pixels to linear light, the display profile, how the pixels are converted
+// to the display (matrix/TRC fast path or Little CMS in floating point with PreciseDisplayColors=true, see
+// SetMatrixShaper() in ICCProfileTransform.cpp, or Little CMS in 8 bit when painted), how the colors of the current
+// view are calculated (see GetProcessingText()) and the causes of reduced color accuracy.
 // sFileName: file name of the image (for the archive type of images in archives), can be NULL.
 static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 	CSettingsProvider& sp = CSettingsProvider::This();
 	CString sText;
 	const CDisplayRenderTransform* pTransform = NULL;
 	bool bPaintConversion = false;
+	bool bWorkingSpace = false;
 
 	AddLine(sText, _T("PreciseDisplayColors"), sp.PreciseDisplayColors() ? _T("true") : _T("false"));
 	AddLine(sText, _T("LinearFloatWorkingSpace"), sp.LinearFloatWorkingSpace() ? _T("true") : _T("false"));
@@ -339,24 +340,10 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		}
 		AddLine(sText, _T("Image tone curve decoding"), sDecoding);
 
-		// Current color management processing
-		bool bWorkingSpace = sp.UseImageColorProfiles() && ICCProfileTransform::IsAvailable() &&
+		// image converted to the Rec.2020 working space when loaded (for GetProcessingText())
+		bWorkingSpace = sp.UseImageColorProfiles() && ICCProfileTransform::IsAvailable() &&
 			(source.Source == ICCProfileTransform::COLOR_SOURCE_CMYK || source.Source == ICCProfileTransform::COLOR_SOURCE_LAB ||
 			 source.Source == ICCProfileTransform::COLOR_SOURCE_CAMERA || source.Source == ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL);
-		AddLine(sText, _T("Current color management processing"), GetProcessingText(pImage, pTransform, bPaintConversion, bWorkingSpace));
-
-		// Causes of reduced color accuracy, as the red warning on the image (PreciseDisplayColors=true)
-		std::vector<CString> causes = HelpersGUI::GetAccuracyLossCauses(pImage->GetAccuracyLoss());
-		if (!causes.empty()) {
-			CString sCauses;
-			for (size_t i = 0; i < causes.size(); i++) {
-				if (i > 0) {
-					sCauses += _T(", ");
-				}
-				sCauses += causes[i];
-			}
-			AddLine(sText, _T("Reduced color accuracy"), sCauses);
-		}
 	}
 
 	// Display profile
@@ -419,6 +406,22 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 			sConversion = CNLS::GetString(_T("none"));
 		}
 		AddLine(sText, _T("Display conversion"), sConversion);
+
+		// Current color management processing
+		AddLine(sText, _T("Current color management processing"), GetProcessingText(pImage, pTransform, bPaintConversion, bWorkingSpace));
+
+		// Causes of reduced color accuracy, as the red warning on the image (PreciseDisplayColors=true)
+		std::vector<CString> causes = HelpersGUI::GetAccuracyLossCauses(pImage->GetAccuracyLoss());
+		if (!causes.empty()) {
+			CString sCauses;
+			for (size_t i = 0; i < causes.size(); i++) {
+				if (i > 0) {
+					sCauses += _T(", ");
+				}
+				sCauses += causes[i];
+			}
+			AddLine(sText, _T("Reduced color accuracy"), sCauses);
+		}
 	}
 	sText.TrimRight(_T("\n"));
 	return sText;
