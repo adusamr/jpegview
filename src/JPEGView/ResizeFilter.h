@@ -161,19 +161,6 @@ private:
 };
 
 // Helper class for accessing filters from filter cache, automatically releasing the filter when object goes out of scope
-class CAutoFilter {
-public:
-	CAutoFilter(int nSourceSize, int nTargetSize, double dSharpen, EFilterType eFilter) 
-		: m_filter(CResizeFilterCache::This().GetFilter(nSourceSize, nTargetSize, dSharpen, eFilter, FilterSIMDType_None)) {}
-	
-	const FilterKernelBlock& Kernels() { return m_filter.GetFilterKernels(); }
-	
-	~CAutoFilter() { CResizeFilterCache::This().ReleaseFilter(m_filter); }
-private:
-	const CResizeFilter& m_filter;
-};
-
-// Helper class for accessing filters from filter cache, automatically releasing the filter when object goes out of scope
 class CAutoXMMFilter {
 public:
 	CAutoXMMFilter(int nSourceSize, int nTargetSize, double dSharpen, EFilterType eFilter) 

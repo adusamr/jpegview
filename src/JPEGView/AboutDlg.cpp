@@ -21,7 +21,7 @@ static LPCTSTR GetSIMDModeString() {
 		return _T("256-bit AVX2");
 	}
 	else {
-		return _T("Generic CPU");
+		return _T("none (no high quality resampling)");
 	}
 }
 

@@ -126,10 +126,7 @@ CSettingsProvider::CSettingsProvider(void) {
 
 
 	CString sCPU = GetString(_T("CPUType"), _T("AutoDetect"));
-	if (sCPU.CompareNoCase(_T("Generic")) == 0) {
-		m_eCPUAlgorithm = Helpers::CPU_Generic;
-	}
-	else if (sCPU.CompareNoCase(_T("MMX")) == 0) {
+	if (sCPU.CompareNoCase(_T("MMX")) == 0) {
 		m_eCPUAlgorithm = Helpers::CPU_MMX;
 	}
 	else if (sCPU.CompareNoCase(_T("SSE")) == 0) {
@@ -139,6 +136,7 @@ CSettingsProvider::CSettingsProvider(void) {
 		m_eCPUAlgorithm = Helpers::CPU_AVX2;
 	}
 	else {
+		// also the former value "Generic" (high quality resampling without linear light, removed)
 		m_eCPUAlgorithm = Helpers::ProbeCPU();
 	}
 

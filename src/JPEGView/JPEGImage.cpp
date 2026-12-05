@@ -617,7 +617,8 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 	// The 16 bit copy in the wide gamut working space is decoded with the sRGB tone curve, not with the image profile's curves
 	const CToneCurveLUT* pDisplayToneCurves = (bPrecisePixels && m_ePreciseFormat == PRECISE_WORKING_SPACE_BGR16) ? NULL : m_pToneCurveLUT.get();
 
-	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && !(eResizeType == NoResize)) {
+	// High quality resampling needs SIMD (AVX2/SSE), which every 64 bit CPU has (see Helpers::ProbeCPU())
+	if (GetProcessingFlag(eProcFlags, PFLAG_HighQualityResampling) && !(eResizeType == NoResize) && SupportsSIMD(cpu)) {
 		// For strong downscaling, the cached half size image can be used as source (IntermediateDownsampling=true:
 		// nearly the same result, faster when resampling the same image again, see GetHalfSizeSource())
 		CSize sourceSize(m_nOrigWidth, m_nOrigHeight);
@@ -632,22 +633,12 @@ void* CJPEGImage::Resample(CSize fullTargetSize, CSize clippingSize, CPoint targ
 			}
 		}
 
-		if (SupportsSIMD(cpu)) {
-			if (eResizeType == UpSample) {
-				return CBasicProcessing::SampleUp_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					CSize(m_nOrigWidth, m_nOrigHeight), pDisplaySourcePixels, nDisplaySourceChannels, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
-			} else {
-				return CBasicProcessing::SampleDown_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
-					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
-			}
+		if (eResizeType == UpSample) {
+			return CBasicProcessing::SampleUp_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
+				CSize(m_nOrigWidth, m_nOrigHeight), pDisplaySourcePixels, nDisplaySourceChannels, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
 		} else {
-			if (eResizeType == UpSample) {
-				return CBasicProcessing::SampleUp_HQ(fullTargetSize, targetOffset, clippingSize,
-					CSize(m_nOrigWidth, m_nOrigHeight), m_pOrigPixels, m_nOriginalChannels);
-			} else {
-				return CBasicProcessing::SampleDown_HQ(fullTargetSize, targetOffset, clippingSize,
-					sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter);
-			}
+			return CBasicProcessing::SampleDown_HQ_SIMD(fullTargetSize, targetOffset, clippingSize,
+				sourceSize, pSourcePixels, nSourceChannels, dSharpen, filter, ToSIMDArchitecture(cpu), pDisplayTransform, pDisplayToneCurves);
 		}
 	} else {
 		bool bHasRotation = fabs(dRotation) > 1e-3;
@@ -689,13 +680,14 @@ const void* CJPEGImage::GetHalfSizeSource(CSize fullTargetSize) {
 
 	// Catmull-Rom has a flat pass band and good stop band for 2:1 and only tiny negative lobes (about 5% overshoot,
 	// clipped when stored as 8 bit). The user selected filter is applied in the second step only.
+	// Only called by the high quality resampling in Resample(), which needs SIMD.
 	Helpers::CPUType cpu = CSettingsProvider::This().AlgorithmImplementation();
+	if (!SupportsSIMD(cpu)) {
+		return NULL;
+	}
 	CSize origSize(m_nOrigWidth, m_nOrigHeight);
-	m_pHalfSizePixels = SupportsSIMD(cpu)
-		? CBasicProcessing::SampleDown_HQ_SIMD(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
-			m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get())
-		: CBasicProcessing::SampleDown_HQ(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
-			m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom);
+	m_pHalfSizePixels = CBasicProcessing::SampleDown_HQ_SIMD(halfSize, CPoint(0, 0), halfSize, origSize, m_pOrigPixels,
+		m_nOriginalChannels, 0.0, Filter_Downsampling_Catrom, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
 	if (m_pHalfSizePixels == NULL) {
 		return NULL; // e.g. out of memory: fall back to the original pixels
 	}
@@ -707,7 +699,8 @@ void* CJPEGImage::InternalResize(void* pixels, int channels, EResizeFilter filte
 	EResizeType eResizeType = GetResizeType(targetSize, sourceSize);
 	Helpers::CPUType cpu = CSettingsProvider::This().AlgorithmImplementation();
 
-	if (filter == Resize_PointFilter) {
+	// the high quality filters need SIMD (AVX2/SSE), which every 64 bit CPU has (see Helpers::ProbeCPU())
+	if (filter == Resize_PointFilter || !SupportsSIMD(cpu)) {
 		return CBasicProcessing::PointSample(targetSize, CPoint(0, 0), targetSize, sourceSize, pixels, channels);
 	}
 
@@ -715,22 +708,12 @@ void* CJPEGImage::InternalResize(void* pixels, int channels, EResizeFilter filte
 	EFilterType downSamplingFilter = CSettingsProvider::This().DownsamplingFilter();
 	double dSharpen = (filter == Resize_SharpenLow) ? 0.15 : (filter == Resize_SharpenMedium) ? 0.3 : 0.0;
 
-	if (SupportsSIMD(cpu)) {
-		if (eResizeType == UpSample) {
-			return CBasicProcessing::SampleUp_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
-		} else {
-			return CBasicProcessing::SampleDown_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels, dSharpen, downSamplingFilter, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
-		}
+	if (eResizeType == UpSample) {
+		return CBasicProcessing::SampleUp_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
+			sourceSize, pixels, channels, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
 	} else {
-		if (eResizeType == UpSample) {
-			return CBasicProcessing::SampleUp_HQ(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels);
-		} else {
-			return CBasicProcessing::SampleDown_HQ(targetSize, CPoint(0, 0), targetSize,
-				sourceSize, pixels, channels, dSharpen, downSamplingFilter);
-		}
+		return CBasicProcessing::SampleDown_HQ_SIMD(targetSize, CPoint(0, 0), targetSize,
+			sourceSize, pixels, channels, dSharpen, downSamplingFilter, ToSIMDArchitecture(cpu), NULL, m_pToneCurveLUT.get());
 	}
 }
 
@@ -945,7 +928,9 @@ CJPEGImage::EViewKind CJPEGImage::GetViewKind() const {
 	if (bNoResize) {
 		return (fabs(m_dRotationLQ) > 1e-3) ? VIEW_NOT_HIGH_QUALITY : VIEW_ONE_TO_ONE;
 	}
-	return GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
+	bool bHighQuality = GetProcessingFlag(m_eProcFlags, PFLAG_HighQualityResampling) &&
+		SupportsSIMD(CSettingsProvider::This().AlgorithmImplementation());
+	return bHighQuality ? VIEW_HIGH_QUALITY : VIEW_NOT_HIGH_QUALITY;
 }
 
 float CJPEGImage::IsNightShot() const {

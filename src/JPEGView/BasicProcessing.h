@@ -213,20 +213,15 @@ public:
 	static void* PointSampleTrapezoid(CSize fullTargetSize, const CTrapezoid& fullTargetTrapezoid, CPoint fullTargetOffset, CSize clippedTargetSize, 
 		CSize sourceSize, const void* pPixels, int nChannels, COLORREF backColor);
 
-	// High quality downsampling of 32 or 24 bpp BGR(A) image to target size, using a set of down-sampling kernels that
-	// do some sharpening during down-sampling if desired. 
+	// High quality downsampling of 32 or 24 bpp BGR(A) image to target size in linear light (SIMD implementation, there
+	// is no other), using a set of down-sampling kernels that do some sharpening during down-sampling if desired.
 	// Notice that the A channel is not processed and set to fixed value 0xFF.
 	// Notice that the returned image is always 32 bpp!
 	// dSharpen: Amount of sharping to apply in [0, 1].
 	// eFilter: Filter to apply. Note that the filter type can only be one of the downsampling filter types.
+	// simd: AVX2 or SSE (MMX runs the SSE code)
 	// See PointSample() for other parameters
 	// Returns a 32 bpp BGRA DIB of size 'clippedTargetSize'
-	static void* SampleDown_HQ(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-		CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter);
-
-	// Same as above, SIMD (AVX2/SSE/MMX) implementation.
-	// Notice that the A channel is not processed and set to fixed value 0xFF.
-	// Notice that the returned image is always 32 bpp!
 	// pDisplayTransform: if not NULL (AVX2 and SSE only), the filtered linear light values are converted with it directly
 	// to the display color space (in floating point, see CDisplayRenderTransform) instead of to 8 bit with pToneCurve.
 	// pToneCurve: tables between the 8 bit values of the image and linear light (the tone curve of the image's
@@ -235,17 +230,11 @@ public:
 		CSize sourceSize, const void* pPixels, int nChannels, double dSharpen, EFilterType eFilter, SIMDArchitecture simd,
 		const CDisplayRenderTransform* pDisplayTransform = NULL, const CToneCurveLUT* pToneCurve = NULL);
 
-	// High quality upsampling of 32 or 24 bpp BGR(A) image using bicubic interpolation.
+	// High quality upsampling of 32 or 24 bpp BGR(A) image using bicubic interpolation in linear light (SIMD
+	// implementation, there is no other).
 	// Notice that the A channel is not processed and set to fixed value 0xFF.
 	// Notice that the returned image is always 32 bpp!
-	// See PointSample() for parameters
-	static void* SampleUp_HQ(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
-		CSize sourceSize, const void* pPixels, int nChannels);
-
-	// Same as above, SIMD (AVX2/SSE/MMX) implementation.
-	// Notice that the A channel is not processed and set to fixed value 0xFF.
-	// Notice that the returned image is always 32 bpp!
-	// pDisplayTransform, pToneCurve: see SampleDown_HQ_SIMD()
+	// simd, pDisplayTransform, pToneCurve: see SampleDown_HQ_SIMD(), see PointSample() for other parameters
 	static void* SampleUp_HQ_SIMD(CSize fullTargetSize, CPoint fullTargetOffset, CSize clippedTargetSize,
 		CSize sourceSize, const void* pPixels, int nChannels, SIMDArchitecture simd,
 		const CDisplayRenderTransform* pDisplayTransform = NULL, const CToneCurveLUT* pToneCurve = NULL);

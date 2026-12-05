@@ -10,7 +10,7 @@ namespace Helpers {
 	// Capabilities of CPU, higher capabilities include the others
 	enum CPUType {
 		CPU_Unknown,
-		CPU_Generic,
+		CPU_Generic, // no SIMD, only detected in 32 bit builds on very old CPUs: no high quality resampling
 		CPU_MMX,
 		CPU_SSE,
 		CPU_AVX2

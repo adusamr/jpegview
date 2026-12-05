@@ -87,6 +87,14 @@ Changes:
   resampling on had no effect with it. A DownSamplingFilter=None still in an INI file is read like an unknown value,
   i.e. as Catrom (the default). The comment in JPEGView.ini named the filter "Laczos2", which also gave Catrom: it is
   "Lanczos2".
+- CPUType=Generic was removed, with the C++ implementation of the high quality up- and downsampling it used. It
+  resampled the 8-bit values without decoding them to linear light (also in the Resize command), and the resampled
+  view was converted to the display when painted. Every 64-bit CPU has SSE2, so high quality resampling now always
+  uses the SIMD code (linear light, converted to the display while resampling with PreciseDisplayColors=true). A
+  CPUType=Generic still in an INI file is read like an unknown value, i.e. as AutoDetect. Only on a CPU without SIMD
+  (possible with a 32-bit build on very old CPUs) the views are not resampled with high quality and the Resize command
+  uses point sampling. The comment in JPEGView.ini said that MMX resamples in gamma space: CPUType=MMX runs the same
+  code as SSE.
 
 [26.12.0] 2026-12-01
 New features:
