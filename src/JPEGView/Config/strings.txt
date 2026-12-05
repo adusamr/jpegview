@@ -266,7 +266,7 @@ Hour / Minute (as numbers)
 ISO Speed:	
 Image Pixels	
 Image adjustments are not available with PreciseDisplayColors=true	
-Free rotation and perspective correction are not available with PreciseDisplayColors=true	
+Free rotation, perspective correction and changing the image size are not available with PreciseDisplayColors=true	
 Image files in folder	
 Image height:	
 Image width and height must be dividable by the JPEG block size (8 or 16) for lossless transformations!	

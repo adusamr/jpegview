@@ -2,12 +2,13 @@ JPEGView Changelog
 ******************
 [Unreleased] TBD
 Changes:
-- PreciseDisplayColors=true: free rotation and perspective correction are not available, like the image adjustments.
-  They resampled the 8 bit pixels (bicubic, not in linear light) and dropped the 16 bit or float copy of the pixels,
-  so afterwards the image was shown from its 8 bit pixels. Their buttons are not shown on the navigation panel, their
-  context menu items are grayed, and their keys show a message. A free rotation stored in the parameter DB is not
-  applied (the rotation by multiples of 90 degrees is), and saving to the parameter DB stores no free rotation, as it
-  stores no image adjustments.
+- PreciseDisplayColors=true: free rotation, perspective correction and changing the image size (Change size...) are
+  not available, like the image adjustments. They resampled the 8 bit pixels into new 8 bit pixels (free rotation and
+  perspective correction bicubic, not in linear light) and dropped the 16 bit or float copy of the pixels, so
+  afterwards the image was shown from its 8 bit pixels. Their context menu items are grayed and their keys show a
+  message; the buttons of free rotation and perspective correction are not shown on the navigation panel. A free
+  rotation stored in the parameter DB is not applied (the rotation by multiples of 90 degrees is), and saving to the
+  parameter DB stores no free rotation, as it stores no image adjustments.
 - About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item per
   line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, image format, image color source (e.g. embedded
   ICC profile; nclx, cICP, sRGB chunk, gAMA and cHRM or JPEG XL color encoding with what JPEGView recognizes them as
