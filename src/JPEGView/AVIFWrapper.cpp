@@ -55,7 +55,8 @@ void* AvifReader::ReadImage(int& width,
 	bool& outOfMemory,
 	const void* buffer,
 	int sizebytes,
-	void** ppBGRA16)
+	void** ppBGRA16,
+	int* pBitDepth)
 {
 	if (ppBGRA16 != NULL) {
 		*ppBGRA16 = NULL;
@@ -127,6 +128,9 @@ void* AvifReader::ReadImage(int& width,
 	// PreciseDisplayColors=true: images with more than 8 bits per channel whose pixels stay in their color space (no
 	// transform) are converted to 16 bit B, G, R, A for the 16 bit copy of the pixels, and rounded to 8 bit from these
 	bool b16 = ppBGRA16 != NULL && cache.decoder->image->depth > 8 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels();
+	if (pBitDepth != NULL) {
+		*pBitDepth = cache.decoder->image->depth;
+	}
 	int nBytesPerPixel = b16 ? 8 : 4;
 	avifRGBImageSetDefaults(&cache.rgb, cache.decoder->image);
 	cache.rgb.depth = b16 ? 16 : 8;

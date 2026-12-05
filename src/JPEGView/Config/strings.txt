@@ -177,12 +177,28 @@ sRGB table (8 bit)
 none, converted in 8 bit when painted	
 none, the pixels are shown as stored	
 Image tone curve decoding	
-100%, converted to the display	
-100%, shown as stored	
-resampled with high quality, converted to the display	
-resampled with high quality	
-not resampled with high quality (e.g. resampling off, rotation, perspective correction, zoom animation)	
-Current view	
+Current color management processing	
+Image dimensions	
+Rendered dimensions	
+%s (%s bytes)	
+%s-bit image	
+%s-bit image loaded as %s-bit image	
+image to linear space conversion	
+image to 16-bit Rec. 2020 with sRGB curve conversion	
+image to 8-bit Rec. 2020 with sRGB curve conversion	
+image curve decoding	
+sRGB curve decoding	
+high quality resampling	
+no resampling	
+low quality resampling in 8-bit image space	
+linear space to display conversion (fast path)	
+linear space to display conversion (Little CMS float)	
+image curve encoding to 8-bit image space	
+sRGB curve encoding to 8-bit image space	
+sRGB curve encoding to 8-bit Rec. 2020 with sRGB curve	
+8-bit image space to display conversion	
+8-bit Rec. 2020 with sRGB curve to display conversion	
+no output conversion (sRGB to sRGB)	
 PreciseDisplayColors	
 LinearFloatWorkingSpace	
 none (lcms2.dll not found), colors not converted	
@@ -253,6 +269,7 @@ Fit to screen (no zoom)
 Flash fired:	
 Focal length (mm):	
 Forward mouse button	
+Free rotation, perspective correction and changing the image size are not available with PreciseDisplayColors=true	
 Full screen mode	
 Goto first/last image of current folder (using sort order as defined)	
 Goto next image	
@@ -266,7 +283,6 @@ Hour / Minute (as numbers)
 ISO Speed:	
 Image Pixels	
 Image adjustments are not available with PreciseDisplayColors=true	
-Free rotation, perspective correction and changing the image size are not available with PreciseDisplayColors=true	
 Image files in folder	
 Image height:	
 Image width and height must be dividable by the JPEG block size (8 or 16) for lossless transformations!	

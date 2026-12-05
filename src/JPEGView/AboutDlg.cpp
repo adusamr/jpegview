@@ -68,9 +68,122 @@ static CString GetWorkingSpaceSourceText(LPCTSTR sFormat16, LPCTSTR sFormat8, bo
 	return FormatString(b16Bit ? sFormat16 : sFormat8, sProfileName);
 }
 
+// File size as Windows shows it in the file properties, e.g. "97.7 KB (100,140 bytes)", empty if not known
+static CString GetFileSizeText(LPCTSTR sFileName) {
+	WIN32_FILE_ATTRIBUTE_DATA data;
+	if (sFileName == NULL || !::GetFileAttributesEx(sFileName, GetFileExInfoStandard, &data) ||
+		(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+		return CString();
+	}
+	ULONGLONG nSize = ((ULONGLONG)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+	// three significant digits, the others cut off as in the file properties (StrFormatByteSizeEx() is not declared
+	// with WINVER 0x0501), else rounded
+	TCHAR sShort[64] = { 0 };
+	typedef HRESULT(WINAPI* StrFormatByteSizeExFunc)(ULONGLONG ull, int flags, PWSTR pszBuf, UINT cchBuf);
+	const int SFBS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS = 0x0002;
+	HMODULE hShlwapi = ::GetModuleHandle(_T("shlwapi.dll"));
+	StrFormatByteSizeExFunc pStrFormatByteSizeEx = (hShlwapi == NULL) ? NULL : (StrFormatByteSizeExFunc)::GetProcAddress(hShlwapi, "StrFormatByteSizeEx");
+	if (pStrFormatByteSizeEx == NULL || FAILED(pStrFormatByteSizeEx(nSize, SFBS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS, sShort, 64))) {
+		::StrFormatByteSizeW((LONGLONG)nSize, sShort, 64);
+	}
+	// the bytes with the thousands separator of the user locale
+	CString sBytes;
+	sBytes.Format(_T("%I64u"), nSize);
+	TCHAR sThousand[8] = _T(","), sDecimal[8] = _T(".");
+	::GetLocaleInfo(LOCALE_USER_DEFAULT, LOCALE_STHOUSAND, sThousand, 8);
+	::GetLocaleInfo(LOCALE_USER_DEFAULT, LOCALE_SDECIMAL, sDecimal, 8);
+	NUMBERFMT format = { 0, 0, 3, sDecimal, sThousand, 1 };
+	TCHAR sGrouped[64];
+	if (::GetNumberFormat(LOCALE_USER_DEFAULT, 0, sBytes, &format, sGrouped, 64) > 0) {
+		sBytes = sGrouped;
+	}
+	return FormatString(_T("%s (%s bytes)"), sShort, sBytes);
+}
+
+// Width and height, e.g. "100 x 200"
+static CString GetDimensionsText(CSize size) {
+	CString s;
+	s.Format(_T("%d x %d"), size.cx, size.cy);
+	return s;
+}
+
+// "8-bit image", "16-bit image", "10-bit image loaded as 16-bit image" or "16-bit image loaded as 8-bit image": the bits
+// per channel in the file and of the pixels the colors are calculated from (the 8 bit pixels or the 16 bit copy)
+static CString GetImageBitsText(int nFileBits, int nLoadedBits) {
+	CString sFileBits, sLoadedBits;
+	sFileBits.Format(_T("%d"), nFileBits);
+	sLoadedBits.Format(_T("%d"), nLoadedBits);
+	return (nFileBits == nLoadedBits) ? FormatString(_T("%s-bit image"), sFileBits) :
+		FormatString(_T("%s-bit image loaded as %s-bit image"), sFileBits, sLoadedBits);
+}
+
+// How the colors of the current view are calculated from the pixels of the image file, the steps separated by commas:
+// - precise: converted to the display in floating point by the high quality resampler or at 100% (PreciseDisplayColors=true,
+//   see CJPEGImage::GetDisplayRenderTransform()), from the 16 bit or float copy of the pixels or from the 8 bit pixels
+//   decoded to linear light
+// - not precise: the 8 bit pixels, resampled in linear light with high quality (encoded again to 8 bit), not resampled or
+//   resampled with low quality, then converted to the display in 8 bit when painted (if not sRGB to sRGB)
+// bWorkingSpace: the image was converted to the Rec.2020 working space when loaded (CMYK, Lab, camera RAW, the ICC
+// profile of the original of lossy JPEG XL images).
+static CString GetProcessingText(CJPEGImage* pImage, const CDisplayRenderTransform* pTransform, bool bPaintConversion, bool bWorkingSpace) {
+	CString sText;
+	auto Add = [&sText](const CString& sStep) {
+		if (!sText.IsEmpty()) {
+			sText += _T(", ");
+		}
+		sText += sStep;
+	};
+	CJPEGImage::EViewKind eView = pImage->GetViewKind();
+	bool bImageCurve = pImage->HasProfileToneCurve();
+	if (pTransform != NULL) {
+		bool bPrecisePixels = pImage->DIBUsesPrecisePixels();
+		CJPEGImage::EPreciseFormat ePreciseFormat = pImage->GetPreciseFormat();
+		if (bPrecisePixels && ePreciseFormat == CJPEGImage::PRECISE_LINEAR_FLOAT) {
+			Add(CNLS::GetString(_T("image to linear space conversion")));
+		} else if (bPrecisePixels && (ePreciseFormat == CJPEGImage::PRECISE_WORKING_SPACE_BGR16 || bWorkingSpace)) {
+			Add(CNLS::GetString(_T("image to 16-bit Rec. 2020 with sRGB curve conversion")));
+			Add(CNLS::GetString(_T("sRGB curve decoding")));
+		} else if (bWorkingSpace) {
+			// no 16 bit copy of the pixels
+			Add(CNLS::GetString(_T("image to 8-bit Rec. 2020 with sRGB curve conversion")));
+			Add(CNLS::GetString(_T("sRGB curve decoding")));
+		} else {
+			Add(GetImageBitsText(pImage->GetSourceBitDepth(), bPrecisePixels ? 16 : 8));
+			// an image profile with lookup tables: decoded as if sRGB-encoded (see CDisplayRenderTransform::IsEncodeSRGB())
+			Add(CNLS::GetString((bImageCurve && !pTransform->IsEncodeSRGB()) ? _T("image curve decoding") : _T("sRGB curve decoding")));
+		}
+		Add(CNLS::GetString((eView == CJPEGImage::VIEW_ONE_TO_ONE) ? _T("no resampling") : _T("high quality resampling")));
+		Add(CNLS::GetString((pTransform->MatrixShaperStatus() == CDisplayRenderTransform::MatrixShaperUsed) ?
+			_T("linear space to display conversion (fast path)") : _T("linear space to display conversion (Little CMS float)")));
+	} else {
+		Add(bWorkingSpace ? CString(CNLS::GetString(_T("image to 8-bit Rec. 2020 with sRGB curve conversion"))) : GetImageBitsText(pImage->GetSourceBitDepth(), 8));
+		switch (eView) {
+			case CJPEGImage::VIEW_ONE_TO_ONE:
+				Add(CNLS::GetString(_T("no resampling")));
+				break;
+			case CJPEGImage::VIEW_HIGH_QUALITY:
+				Add(CNLS::GetString(bImageCurve ? _T("image curve decoding") : _T("sRGB curve decoding")));
+				Add(CNLS::GetString(_T("high quality resampling")));
+				Add(CNLS::GetString(bWorkingSpace ? _T("sRGB curve encoding to 8-bit Rec. 2020 with sRGB curve") :
+					bImageCurve ? _T("image curve encoding to 8-bit image space") : _T("sRGB curve encoding to 8-bit image space")));
+				break;
+			default:
+				Add(CNLS::GetString(_T("low quality resampling in 8-bit image space")));
+				break;
+		}
+		if (bPaintConversion) {
+			Add(CNLS::GetString(bWorkingSpace ? _T("8-bit Rec. 2020 with sRGB curve to display conversion") : _T("8-bit image space to display conversion")));
+		} else {
+			Add(CNLS::GetString(_T("no output conversion (sRGB to sRGB)")));
+		}
+	}
+	return sText;
+}
+
 // What JPEGView knows about the colors of the current image and how it converts them to the display: the settings for
-// it, the color source of the image (see ICCProfileTransform::EColorSource), its profile, how the current view decodes
-// the pixels to linear light, the display profile and how the pixels are converted to the display (matrix/TRC fast path
+// it, the file size and the dimensions, the color source of the image (see ICCProfileTransform::EColorSource), its
+// profile, how the current view decodes the pixels to linear light, how its colors are calculated (see
+// GetProcessingText()), the display profile and how the pixels are converted to the display (matrix/TRC fast path
 // or Little CMS in floating point with PreciseDisplayColors=true, see SetMatrixShaper() in ICCProfileTransform.cpp, or
 // Little CMS in 8 bit when painted).
 // sFileName: file name of the image (for the archive type of images in archives), can be NULL.
@@ -85,11 +198,20 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 
 	if (pImage != NULL) {
 		sText += _T("\n");
+		CString sFileSize = pImage->IsClipboardImage() ? CString() : GetFileSizeText(sFileName);
+		if (!sFileSize.IsEmpty()) {
+			AddLine(sText, _T("File size"), sFileSize);
+		}
+		AddLine(sText, _T("Image dimensions"), GetDimensionsText(pImage->OrigSize()));
+		if (pImage->GetFullTargetSize().cx > 0) {
+			AddLine(sText, _T("Rendered dimensions"), GetDimensionsText(pImage->GetFullTargetSize()));
+		}
+		sText += _T("\n");
+
 		const ICCProfilePtr& profile = pImage->GetICCProfile();
 		bool bProfile = profile != NULL && !profile->empty();
 		pTransform = pImage->DIBRenderTransform();
 		bPaintConversion = pTransform == NULL && CDisplayColorProfile::GetTransform(profile) != NULL;
-		bool bAnyConversion = pTransform != NULL || bPaintConversion;
 
 		// Image format, with the archive type
 		CString sFormat = GetImageFormatName(pImage->GetImageFormat());
@@ -216,20 +338,11 @@ static CString GetDisplayColorsText(CJPEGImage* pImage, LPCTSTR sFileName) {
 		}
 		AddLine(sText, _T("Image tone curve decoding"), sDecoding);
 
-		// Current view
-		CString sView;
-		switch (eView) {
-			case CJPEGImage::VIEW_ONE_TO_ONE:
-				sView = CNLS::GetString(bAnyConversion ? _T("100%, converted to the display") : _T("100%, shown as stored"));
-				break;
-			case CJPEGImage::VIEW_HIGH_QUALITY:
-				sView = CNLS::GetString(bAnyConversion ? _T("resampled with high quality, converted to the display") : _T("resampled with high quality"));
-				break;
-			default:
-				sView = CNLS::GetString(_T("not resampled with high quality (e.g. resampling off, rotation, perspective correction, zoom animation)"));
-				break;
-		}
-		AddLine(sText, _T("Current view"), sView);
+		// Current color management processing
+		bool bWorkingSpace = sp.UseImageColorProfiles() && ICCProfileTransform::IsAvailable() &&
+			(source.Source == ICCProfileTransform::COLOR_SOURCE_CMYK || source.Source == ICCProfileTransform::COLOR_SOURCE_LAB ||
+			 source.Source == ICCProfileTransform::COLOR_SOURCE_CAMERA || source.Source == ICCProfileTransform::COLOR_SOURCE_JXL_ORIGINAL);
+		AddLine(sText, _T("Current color management processing"), GetProcessingText(pImage, pTransform, bPaintConversion, bWorkingSpace));
 	}
 
 	// Display profile

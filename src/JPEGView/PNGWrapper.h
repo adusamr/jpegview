@@ -15,8 +15,9 @@ public:
 		bool& outOfMemory, // set to true when no memory to read image
 		void* buffer, // memory address containing png compressed data.
 		size_t sizebytes, // size of png compressed data
-		void** ppBGRA16 = NULL); // receives the 16 bit B, G, R, A pixels if read with 16 bits (PreciseDisplayColors=true,
+		void** ppBGRA16 = NULL, // receives the 16 bit B, G, R, A pixels if read with 16 bits (PreciseDisplayColors=true,
 		                         // see Helpers::BlendAlphaToBGR48()), else NULL
+		int* pBitDepth = NULL); // receives the bits per channel of the image in the file (8 for fewer)
 
 	static void DeleteCache();
 

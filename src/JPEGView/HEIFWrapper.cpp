@@ -52,7 +52,8 @@ void * HeifReader::ReadImage(int &width,
 					   int frame_index,
 					   const void *buffer,
 					   int sizebytes,
-					   void** ppBGRA16)
+					   void** ppBGRA16,
+					   int* pBitDepth)
 {
 	if (ppBGRA16 != NULL) {
 		*ppBGRA16 = NULL;
@@ -74,6 +75,9 @@ void * HeifReader::ReadImage(int &width,
 	// PreciseDisplayColors=true: images with more than 8 bits per channel are decoded with their bit depth, for the 16 bit
 	// copy of the pixels if they stay in their color space (no transform, see below)
 	bool b16 = ppBGRA16 != NULL && handle.get_luma_bits_per_pixel() > 8 && ICCProfileTransform::KeepPrecisePixels();
+	if (pBitDepth != NULL) {
+		*pBitDepth = handle.get_luma_bits_per_pixel();
+	}
 	heif::Image image = handle.decode_image(heif_colorspace_RGB, b16 ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RGBA);
 	int stride;
 	uint8_t* data = image.get_plane(heif_channel_interleaved, &stride);

@@ -363,7 +363,8 @@ void* JxlReader::ReadImage(int& width,
 	bool& outOfMemory,
 	const void* buffer,
 	int sizebytes,
-	void** ppBGRA16)
+	void** ppBGRA16,
+	int* pBitDepth)
 {
 	if (ppBGRA16 != NULL) {
 		*ppBGRA16 = NULL;
@@ -381,6 +382,9 @@ void* JxlReader::ReadImage(int& width,
 	if (!DecodeJpegXlOneShot((const uint8_t*)buffer, sizebytes, &pixels, width, height,
 		has_animation, frame_count, frame_time, &icc_profile, outOfMemory)) {
 		return NULL;
+	}
+	if (pBitDepth != NULL) {
+		*pBitDepth = cache.info.bits_per_sample;
 	}
 	size_t size = (size_t)width * height * nchannels;
 	pPixelData = new(std::nothrow) unsigned char[size];

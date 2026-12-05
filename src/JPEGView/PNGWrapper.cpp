@@ -202,6 +202,7 @@ struct PngReader::png_cache {
 	size_t buffer_offset;
 	void* transform;
 	bool b16; // still image read with 16 bits: p_frame holds 16 bit B, G, R, A, allocated with new uint8[] (see BeginReading())
+	int bit_depth; // bits per channel in the file (before the transformations, see BeginReading())
 };
 
 PngReader::png_cache PngReader::cache = { 0 };
@@ -374,7 +375,8 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 
 		// PreciseDisplayColors=true: still images with 16 bits per channel whose pixels stay in their color space are read
 		// with 16 bits, for the 16 bit copy of the pixels (see ReadNextFrame())
-		bool b16 = png_get_bit_depth(png_ptr, info_ptr) == 16 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels();
+		int bit_depth = png_get_bit_depth(png_ptr, info_ptr);
+		bool b16 = bit_depth == 16 && cache.transform == NULL && ICCProfileTransform::KeepPrecisePixels();
 #ifdef PNG_APNG_SUPPORTED
 		if (png_get_valid(png_ptr, info_ptr, PNG_INFO_acTL))
 			b16 = false;
@@ -465,6 +467,7 @@ bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
 			cache.info_ptr = info_ptr;
 			cache.png_ptr = png_ptr;
 			cache.b16 = b16;
+			cache.bit_depth = bit_depth;
 			cache.p_image = p_image;
 			cache.p_frame = p_frame;
 			cache.p_temp = p_temp;
@@ -502,7 +505,8 @@ void* PngReader::ReadImage(int& width,
 	bool& outOfMemory,
 	void* buffer,
 	size_t sizebytes,
-	void** ppBGRA16)
+	void** ppBGRA16,
+	int* pBitDepth)
 {
 	exif_chunk = NULL;
 	if (ppBGRA16 != NULL)
@@ -555,6 +559,8 @@ void* PngReader::ReadImage(int& width,
 		}
 		
 	}
+	if (pBitDepth != NULL)
+		*pBitDepth = cache.bit_depth;
 	if (!has_animation)
 		DeleteCache();
 	return pixels;

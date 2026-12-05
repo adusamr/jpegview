@@ -10,13 +10,17 @@ Changes:
   rotation stored in the parameter DB is not applied (the rotation by multiples of 90 degrees is), and saving to the
   parameter DB stores no free rotation, as it stores no image adjustments.
 - About dialog: shows what JPEGView knows about the colors of the current image and how it converts them, one item per
-  line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, image format, image color source (e.g. embedded
-  ICC profile; nclx, cICP, sRGB chunk, gAMA and cHRM or JPEG XL color encoding with what JPEGView recognizes them as
-  and their values; Adobe RGB marked in EXIF data, CMYK with the name of its profile converted to the 32-bit float
-  linear, 16-bit or 8-bit Rec.2020 working space, converted by GDI+), image profile name and type (matrix/TRC or
-  lookup tables), how the pixels are decoded to linear light, the current view (100%, resampled with high quality or
-  not), display profile name and type, and the display conversion (fast path with its largest difference to Little
-  CMS, Little CMS in float and why, or Little CMS in 8 bit when painted). The dialog is larger for this.
+  line: the settings PreciseDisplayColors and LinearFloatWorkingSpace, file size (as in the file properties of
+  Windows), image dimensions, rendered dimensions (the size of the image as shown), image format, image color source
+  (e.g. embedded ICC profile; nclx, cICP, sRGB chunk, gAMA and cHRM or JPEG XL color encoding with what JPEGView
+  recognizes them as and their values; Adobe RGB marked in EXIF data, CMYK with the name of its profile converted to
+  the 32-bit float linear, 16-bit or 8-bit Rec.2020 working space, converted by GDI+), image profile name and type
+  (matrix/TRC or lookup tables), how the pixels are decoded to linear light, the current color management processing
+  (the steps that calculate the colors of the current view from the pixels of the file, e.g. "16-bit image, image
+  curve decoding, high quality resampling, linear space to display conversion (fast path)", with the bits per channel
+  of the file, e.g. "10-bit image loaded as 16-bit image" or "16-bit image loaded as 8-bit image"), display profile
+  name and type, and the display conversion (fast path with its largest difference to Little CMS, Little CMS in float
+  and why, or Little CMS in 8 bit when painted). The dialog is larger for this.
 - PreciseDisplayColors=true: images with more than 8 bits per channel keep them, with 16 bits per channel in their own
   color space: 16-bit PNGs and TIFFs, AVIF and HEIF images with 10 or 12 bits, JPEG XL images with more than 8 bits
   and lossy JPEG XL images, now also with transparency and animated, and Lab PSDs with transparency. Before, only

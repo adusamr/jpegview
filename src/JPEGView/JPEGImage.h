@@ -304,6 +304,15 @@ public:
 	void SetColorSource(const ICCProfileTransform::CColorSource& colorSource) { m_colorSource = colorSource; }
 	const ICCProfileTransform::CColorSource& GetColorSource() const { return m_colorSource; }
 
+	// Bits per channel of the pixels in the image file, set by the image loader (8 also for fewer bits and if not known),
+	// shown in the About dialog. The 8 bit pixels are rounded from them, a 16 bit copy of the pixels (see
+	// SetPrecisePixels()) keeps up to 16 bits.
+	void SetSourceBitDepth(int nBits) { m_nSourceBitDepth = max(8, nBits); }
+	int GetSourceBitDepth() const { return m_nSourceBitDepth; }
+
+	// Full size of the current DIB: the size of the whole image as shown, also the parts outside of the window
+	CSize GetFullTargetSize() const { return m_FullTargetSize; }
+
 	// How the current DIB was made (shown in the About dialog)
 	enum EViewKind {
 		VIEW_ONE_TO_ONE, // 100%, not rotated
@@ -450,6 +459,7 @@ private:
 	void* m_pOrigPixels16;
 	EPreciseFormat m_ePreciseFormat; // format of m_pOrigPixels16
 	ICCProfileTransform::CColorSource m_colorSource; // see SetColorSource()
+	int m_nSourceBitDepth; // see SetSourceBitDepth()
 	void* m_pEXIFData;
 	CRawMetadata* m_pRawMetadata;
 	int m_nEXIFSize;

@@ -95,6 +95,7 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 	m_pRawMetadata = pRawMetadata;
 	m_pOrigPixels16 = NULL;
 	m_ePreciseFormat = PRECISE_BGR16;
+	m_nSourceBitDepth = 8;
 
 	m_nPixelHash = nJPEGHash;
 	m_eImageFormat = eImageFormat;
