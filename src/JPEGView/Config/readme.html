@@ -1194,6 +1194,17 @@
             display profile, without clipping them to sRGB first, so their full colors are shown (ImageColorProfile=true, the default).
             <br /><br />
 
+            <b>Image adjustments, free rotation, perspective correction and 'Change size' are not available</b><br />
+            By default, JPEGView improves color accuracy by taking a special code path that avoids 8-bit int rounding errors
+            (PreciseDisplayColors=true). To achieve it, the following features are unavailable: contrast, brightness (gamma),
+            saturation, color balance, auto correction, local density correction, landscape mode, unsharp mask (sharpen is
+            available), free rotation (90/180/270 degree rotation is available), perspective correction and image size editing
+            (zoom is available). To make them available, set<br />
+            PreciseDisplayColors=false<br />
+            in the INI file. If the display profile is LUT based, this code path can be slow, especially when navigating through
+            many images by holding a key. With matrix based profiles (the usual type) it's fast.
+            <br /><br />
+
             <b>The image set as desktop wallpaper does not span all screens.</b><br />
             In Windows 7 / 8 and later a desktop wallpaper image can span multiple screens. To create such a wallpaper, switch to fullscreen
             mode (F11 key) and expand JPEGView to span all screens (F12 key). Then zoom in the image so that no black borders are visible on

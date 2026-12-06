@@ -2,6 +2,9 @@ JPEGView Changelog
 ******************
 [Unreleased] TBD
 Changes:
+- readme.html (also the Russian and Ukrainian ones): a new FAQ entry tells that PreciseDisplayColors=true (the
+  default) makes the image adjustments, free rotation, perspective correction and changing the image size
+  unavailable. The Russian JPEGView.ini has the LinearFloatWorkingSpace setting now.
 - Libraries updated for security fixes: libheif 1.23.7 (was 1.23.1; the releases since fixed many heap overflows,
   use-after-free and memory or CPU exhaustion bugs with crafted HEIF files), libde265 1.1.3 with a later fix (was
   1.1.1), LibRaw snapshot 2026-12 (0.23.0, was a snapshot of 2026-07), Little CMS 2.20 (was a 2.19 snapshot), dav1d
@@ -35,7 +38,7 @@ Changes:
   (e.g. embedded ICC profile; nclx, cICP, sRGB chunk, gAMA and cHRM or JPEG XL color encoding with what JPEGView
   recognizes them as and their values; Adobe RGB marked in EXIF data, CMYK with the name of its profile converted to
   the 32-bit float linear, 16-bit or 8-bit Rec.2020 working space, converted by GDI+), image profile name and type
-  (matrix/TRC or lookup tables), how the pixels are decoded to linear light, the current color management processing
+  (matrix/TRC or lookup tables), the current color management processing
   (the steps that calculate the colors of the current view from the pixels of the file, e.g. "16-bit image, image
   curve decoding, high quality resampling, linear space to display conversion (fast path)", with the bits per channel
   of the file, e.g. "10-bit image loaded as 16-bit image" or "16-bit image loaded as 8-bit image"), display profile
@@ -59,10 +62,9 @@ Changes:
   them. Tested with 8 and 16-bit PNGs with a lookup table profile: the 100% view matches Little CMS in float (before,
   the 16-bit image was off by up to 6 levels on 57% of the colors), zoomed views of the 16-bit image are smooth
   (steps of 1 level, 2 in the saturated band, before up to 5), also with a monitor profile as display.
-- The About dialog shows "table from the tone curves of the image profile (16 bit)" or "converted to linear Rec.2020
-  by Little CMS in float when loaded (32-bit float)" for these images. The copies need 6 (16 bit) or 12 bytes (float)
-  more memory per pixel. Rotating by 90 degrees, mirroring and cropping keep them; the 8 bit pixels (other views,
-  saving, copying) are rounded from the 16 bit values. PreciseDisplayColors=false is unchanged.
+- The 16 bit and float copies need 6 or 12 bytes more memory per pixel. Rotating by 90 degrees, mirroring and
+  cropping keep them; the 8 bit pixels (other views, saving, copying) are rounded from the 16 bit or float values.
+  PreciseDisplayColors=false is unchanged.
 - PreciseDisplayColors=true: the 8 bit pixels of Lab PSDs with transparency (other views, saving, copying, printing)
   are rounded from the 16-bit conversion, like for the other images in the Rec.2020 working space, instead of a
   separate 8-bit conversion with the precalculated table of Little CMS. Tested with a Lab PSD with random colors,

@@ -354,7 +354,7 @@ PreciseDisplayColors=true
 ; true (default): Converts them to 32-bit float. This is the most precise option.
 ; false: Converts them to 16-bit int Rec. 2020. Setting this false reduces RAM usage for the above types of images by 6 bytes per pixel
 ; (e.g. 300 MB for a 50MP image). There are slight drawbacks:
-; 1. 16-bit int rounding errors. This does not change the rendered image so much that humans can notice.
+; 1. 16-bit int rounding errors. This does not change the rendered image so much that humans can notice the difference.
 ; 2. Colors outside of Rec. 2020 will be clipped. Your display most likely can't show colors outside of Rec. 2020 so this is practically not an issue.
 LinearFloatWorkingSpace=true
 
