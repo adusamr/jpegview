@@ -269,6 +269,13 @@ uint8_t* heif_image_get_plane(heif_image*,
 // The 'stride' parameter is often multiplied by the image height in the client application.
 // For very large images, this can lead to integer overflows and, consequently, illegal memory accesses.
 // The changed 'stride' parameter type eliminates this common error.
+//
+// Size any copy loop that reads or writes this plane from *this* channel's own
+// heif_image_get_width()/heif_image_get_height() and this 'out_stride' -- never from
+// heif_image_handle_get_width()/heif_image_handle_get_height() (the signalled item size, which
+// is not guaranteed to match the decoded plane) and never by assuming stride equals
+// width * bytes_per_pixel: the row may be padded, so require stride >= bytes_per_pixel * width
+// and use the returned stride for row-to-row offsets.
 LIBHEIF_API
 const uint8_t* heif_image_get_plane_readonly2(const heif_image*,
                                               heif_channel channel,
@@ -283,6 +290,7 @@ uint8_t* heif_image_get_plane2(heif_image*,
 typedef struct heif_scaling_options heif_scaling_options;
 
 // Currently, heif_scaling_options is not defined yet. Pass a NULL pointer.
+// On error, '*output' is set to NULL. Always check the returned error.
 LIBHEIF_API
 heif_error heif_image_scale_image(const heif_image* input,
                                   heif_image** output,
@@ -291,6 +299,10 @@ heif_error heif_image_scale_image(const heif_image* input,
 
 // Extends the image size to match the given size by extending the right and bottom borders.
 // The border areas are filled with zero.
+// The target 'width' and 'height' must each be at least the image's current size; this
+// function only grows the image and cannot shrink it. If a smaller size is requested,
+// 'heif_error_Usage_error' / 'heif_suberror_Invalid_parameter_value' is returned and the
+// image is left unchanged.
 LIBHEIF_API
 heif_error heif_image_extend_to_size_fill_with_zero(heif_image* image,
                                                     uint32_t width, uint32_t height);
@@ -357,8 +369,23 @@ heif_error heif_image_create(int width, int height,
  * with an interleaved format like RRGGBB where each color is represented by 10 bits,
  * the {@code bit_depth} would be {@code 10} rather than {@code 30}.
  *
+ * <p>The interleaved formats define the bit depth of their components:
+ * {@code heif_chroma_interleaved_RGB} and {@code heif_chroma_interleaved_RGBA} have 8 bits,
+ * the {@code heif_chroma_interleaved_RRGGBB...} formats have 9 to 16 bits.
+ * Other bit depths are rejected for these formats.
+ *
  * <p>For backward compatibility, one can also specify 24bits for RGB and 32bits for RGBA,
  * instead of the preferred 8 bits. However, this use is deprecated.
+ *
+ * <p>Planes with a bit depth of 9 to 16 bits store each sample in a 16-bit word. The sample
+ * values that are written into the plane have to be within the range of {@code bit_depth} bits,
+ * i.e. the unused upper bits must be zero. The encoding functions return an error for an image
+ * that contains larger values.
+ *
+ * <p>An image with an interleaved chroma format carries its alpha inside the interleaved
+ * plane. Adding a separate {@code heif_channel_Alpha} plane to such an image is rejected
+ * with an error. Use one of the interleaved formats with alpha
+ * (e.g. {@code heif_chroma_interleaved_RGBA}) instead.
  *
  * @param image the parent image to add the channel plane to
  * @param channel the channel of the plane to add
@@ -400,8 +427,9 @@ int heif_image_is_premultiplied_alpha(heif_image* image);
 // This function extends the padding of the image so that it has at least the given physical size.
 // The padding border is filled with the pixels along the right/bottom border.
 // This function may be useful if you want to process the image, but have some external padding requirements.
-// The image size will not be modified if it is already larger/equal than the given physical size.
-// I.e. you cannot assume that after calling this function, the stride will be equal to min_physical_width.
+// Each requested dimension must be at least as large as the corresponding image dimension;
+// otherwise an error is returned. The logical image size is not modified.
+// Existing padding may be larger, so the stride need not equal min_physical_width.
 LIBHEIF_API
 heif_error heif_image_extend_padding_to_size(heif_image* image,
                                              int min_physical_width, int min_physical_height);

@@ -20,7 +20,7 @@ libpng                          JPEGView.exe                     PNG Reference L
 zlib                            JPEGView.exe                     zlib License
 libwebp                         JPEGView.exe                     BSD-3-Clause, with an additional patent grant
 QOI                             JPEGView.exe                     MIT
-miniz                           JPEGView.exe                     Unlicense (public domain), as stated in miniz.h
+miniz                           JPEGView.exe                     MIT and Unlicense (public domain)
 zip                             JPEGView.exe                     Unlicense (public domain)
 dcraw                           JPEGView.exe                     dcraw license; redistributed under option (b), the GPL version 2 or later
 bit7z                           JPEGView.exe                     Mozilla Public License 2.0
@@ -43,7 +43,7 @@ LibRaw                          libraw.dll                       GNU LGPL versio
 libjpeg-turbo
 ====================================================================================================
 Project:  https://libjpeg-turbo.org/
-Source:   github.com/libjpeg-turbo/libjpeg-turbo @ be08f366
+Source:   github.com/libjpeg-turbo/libjpeg-turbo @ 7b499378
 Used as:  JPEGView.exe
 License:  IJG License, BSD-3-Clause, zlib License
 ----------------------------------------------------------------------------------------------------
@@ -59,18 +59,46 @@ libjpeg-turbo is covered by two compatible BSD-style open source licenses:
 
   This license applies to the libjpeg API library and associated programs,
   including any code inherited from libjpeg and any modifications to that
-  code.  Note that the libjpeg-turbo SIMD source code bears the
-  [zlib License](https://opensource.org/licenses/Zlib), but in the context of
-  the overall libjpeg API library, the terms of the zlib License are subsumed
-  by the terms of the IJG License.
+  code.
 
 - The Modified (3-clause) BSD License, which is listed below
 
-  This license applies to the TurboJPEG API library and associated programs, as
-  well as the build system.  Note that the TurboJPEG API library wraps the
-  libjpeg API library, so in the context of the overall TurboJPEG API library,
-  both the terms of the IJG License and the terms of the Modified (3-clause)
-  BSD License apply.
+  This license applies to the TurboJPEG API library and associated programs,
+  [libspng](https://libspng.org) (which is used by cjpeg and djpeg), and the
+  build/test system.
+
+  * The TurboJPEG API library wraps the libjpeg API library, so in the context
+    of the overall TurboJPEG API library, both the terms of the IJG License and
+    the terms of the Modified (3-clause) BSD License apply.
+  * cjpeg and djpeg use libspng, so in the context of those programs, both the
+    terms of the IJG License and the terms of the Modified (3-clause) BSD
+    License apply.
+
+
+Component Licenses
+==================
+
+Some of libjpeg-turbo's modules and internal dependencies are covered by less
+restrictive licenses, but in the context of libjpeg-turbo as a whole, the terms
+of the less restrictive licenses are subsumed by either the IJG License or the
+Modified BSD License.  (In other words, the terms of the less restrictive
+licenses are satisfied if the terms of the IJG and Modified BSD Licenses are
+satisfied.)
+
+- The libjpeg-turbo SIMD source code and zlib are covered by the
+  [zlib License](https://spdx.org/licenses/Zlib.html), which is subsumed by the
+  IJG License in the context of the cjpeg and djpeg programs and the libjpeg
+  API library.
+
+- Some of the libspng source code is covered by the
+  [PNG Reference Library License v2](https://spdx.org/licenses/libpng-2.0.html),
+  which is subsumed by the IJG License in the context of the cjpeg and djpeg
+  programs and the TurboJPEG API library.
+
+- Most of the libspng source code is covered by the
+  [Simplified (2-clause) BSD License](https://spdx.org/licenses/BSD-2-Clause.html),
+  which is subsumed by the Modified BSD License in the context of the cjpeg and
+  djpeg programs and the TurboJPEG API library.
 
 
 Complying with the libjpeg-turbo Licenses
@@ -89,7 +117,6 @@ intended solely for clarification.
         **Origin**
         - Clause 1 of the IJG License
         - Clause 1 of the Modified BSD License
-        - Clauses 1 and 3 of the zlib License
 
     2.  You must add your own copyright notice to the header of each source
         file you modified, so others can tell that you modified that file.  (If
@@ -98,7 +125,6 @@ intended solely for clarification.
 
         **Origin**
         - Clause 1 of the IJG License
-        - Clause 2 of the zlib License
 
     3.  You must include the IJG README file, and you must not alter any of the
         copyright or license text in that file.
@@ -118,9 +144,9 @@ intended solely for clarification.
         **Origin**
         - Clause 2 of the IJG license
 
-    2.  If your binary distribution includes or uses the TurboJPEG API, then
-        your product documentation must include the text of the Modified BSD
-        License (see below.)
+    2.  If your binary distribution includes or uses the TurboJPEG API or
+        associated programs, cjpeg, or djpeg, then your product documentation
+        must include the text of the Modified BSD License (see below.)
 
         **Origin**
         - Clause 2 of the Modified BSD License
@@ -132,21 +158,20 @@ intended solely for clarification.
     - IJG License
     - Clause 3 of the Modified BSD License
 
-4.  The IJG and The libjpeg-turbo Project do not warrant libjpeg-turbo to be
-    free of defects, nor do we accept any liability for undesirable
-    consequences resulting from your use of the software.
+4.  The authors and distributors do not warrant libjpeg-turbo to be free of
+    defects, nor do we accept any liability for undesirable consequences
+    resulting from your use of the software.
 
     **Origin**
     - IJG License
     - Modified BSD License
-    - zlib License
 
 
 The Modified (3-clause) BSD License
 ===================================
 
-Copyright (C) 2009-2026 D. R. Commander.  All Rights Reserved.<br>
-Copyright (C) 2015 Viktor Szathmáry.  All Rights Reserved.
+Copyright (C) 2009-2026 D. R. Commander<br>
+Copyright (C) 2018-2023 Randy <randy408@protonmail.com>
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are met:
@@ -171,19 +196,6 @@ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
 CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
 ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
-
-
-Why Two Licenses?
-=================
-
-The zlib License could have been used instead of the Modified (3-clause) BSD
-License, and since the IJG License effectively subsumes the distribution
-conditions of the zlib License, this would have effectively placed
-libjpeg-turbo binary distributions under the IJG License.  However, the IJG
-License specifically refers to the Independent JPEG Group and does not extend
-attribution and endorsement protections to other entities.  Thus, it was
-desirable to choose a license that granted us the same protections for new code
-that were granted to the IJG for code derived from their software.
 
 ----------------------------------------------------------------------------------------------------
 README.ijg
@@ -453,7 +465,7 @@ Please send bug reports, offers of help, etc. to jpeg-info@jpegclub.org.
 libpng
 ====================================================================================================
 Project:  http://www.libpng.org/pub/png/libpng.html
-Source:   github.com/pnggroup/libpng @ d1d0abef
+Source:   github.com/pnggroup/libpng @ 0fdef309
 Used as:  JPEGView.exe
 License:  PNG Reference Library License version 2
 ----------------------------------------------------------------------------------------------------
@@ -596,7 +608,7 @@ be appreciated.
 zlib
 ====================================================================================================
 Project:  https://zlib.net/
-Source:   github.com/madler/zlib @ e3dc0a85
+Source:   github.com/madler/zlib @ 99623ef7
 Used as:  JPEGView.exe
 License:  zlib License
 ----------------------------------------------------------------------------------------------------
@@ -721,12 +733,35 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 miniz
 ====================================================================================================
 Project:  https://github.com/richgel999/miniz
-Source:   miniz 3.0.2 (src/JPEGView/zip/miniz.h)
+Source:   miniz 3.1.2 (src/JPEGView/zip/miniz.h)
 Used as:  JPEGView.exe
-License:  Unlicense (public domain), as stated in miniz.h
+License:  MIT (LICENSE file of miniz and most parts of miniz.h) and Unlicense (public domain, miniz.c part of
+          miniz.h)
 ----------------------------------------------------------------------------------------------------
 Copyright 2013-2014 RAD Game Tools and Valve Software
 Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+
+All Rights Reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+The miniz.c part of miniz.h:
 
 This is free and unencumbered software released into the public domain.
 
@@ -757,7 +792,7 @@ For more information, please refer to <http://unlicense.org/>
 zip
 ====================================================================================================
 Project:  https://github.com/kuba--/zip
-Source:   src/JPEGView/zip/zip.c, zip.h
+Source:   kuba--/zip v0.3.16 (src/JPEGView/zip/zip.c, zip.h)
 Used as:  JPEGView.exe
 License:  Unlicense (public domain)
 ----------------------------------------------------------------------------------------------------
@@ -1232,7 +1267,7 @@ The terms "reproduce," "reproduction," "derivative works," and "distribution" ha
 Little CMS
 ====================================================================================================
 Project:  https://www.littlecms.com/
-Source:   github.com/mm2/Little-CMS @ a5b898c7
+Source:   github.com/mm2/Little-CMS @ 5fc56f3e
 Used as:  lcms2.dll
 License:  MIT
 ----------------------------------------------------------------------------------------------------
@@ -1850,7 +1885,7 @@ of the date such litigation is filed.
 dav1d
 ====================================================================================================
 Project:  https://code.videolan.org/videolan/dav1d
-Source:   code.videolan.org/videolan/dav1d @ 52b9d3d3
+Source:   code.videolan.org/videolan/dav1d @ 6c7bee68
 Used as:  dav1d.dll
 License:  BSD-2-Clause
 ----------------------------------------------------------------------------------------------------
@@ -1882,7 +1917,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 libheif
 ====================================================================================================
 Project:  https://github.com/strukturag/libheif
-Source:   github.com/strukturag/libheif @ 1a3583bc
+Source:   github.com/strukturag/libheif @ 12a259a5
 Used as:  heif.dll
 License:  GNU LGPL version 3
 ----------------------------------------------------------------------------------------------------
@@ -1899,7 +1934,7 @@ The text of the GNU LGPL version 3 and of the GNU GPL version 3 it is based on i
 libheif C++ interface
 ====================================================================================================
 Project:  https://github.com/strukturag/libheif
-Source:   heif_cxx.h of libheif @ 1a3583bc
+Source:   heif_cxx.h of libheif @ 12a259a5
 Used as:  JPEGView.exe
 License:  MIT
 ----------------------------------------------------------------------------------------------------
@@ -1928,7 +1963,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 libde265
 ====================================================================================================
 Project:  https://github.com/strukturag/libde265
-Source:   github.com/strukturag/libde265 @ 4d45a6b3
+Source:   github.com/strukturag/libde265 @ 4fb298ec
 Used as:  libde265.dll
 License:  GNU LGPL version 3
 ----------------------------------------------------------------------------------------------------
@@ -1945,13 +1980,13 @@ The text of the GNU LGPL version 3 and of the GNU GPL version 3 it is based on i
 LibRaw
 ====================================================================================================
 Project:  https://www.libraw.org/
-Source:   github.com/LibRaw/LibRaw @ e419de08
+Source:   github.com/LibRaw/LibRaw @ db16f5e6
 Used as:  libraw.dll
 License:  GNU LGPL version 2.1 or CDDL 1.0 (used under the GNU LGPL version 2.1)
 ----------------------------------------------------------------------------------------------------
  ** LibRaw: Raw images processing library **
 
-Copyright (C) 2008-2025 LibRaw LLC (http://www.libraw.org, info@libraw.org)
+Copyright (C) 2008-2026 LibRaw LLC (http://www.libraw.org, info@libraw.org)
 
 LibRaw is free software; you can redistribute it and/or modify
 it under the terms of the one of two licenses as you choose:
@@ -2442,11 +2477,11 @@ DAMAGES.
 7-Zip Extra
 ====================================================================================================
 Project:  https://www.7-zip.org/
-Source:   7-Zip Extra 25.01 (7z2501-extra.7z), 7za.dll
+Source:   7-Zip Extra 26.06 (7z2606-extra.7z), 7za.dll
 Used as:  7za.dll
 License:  GNU LGPL
 ----------------------------------------------------------------------------------------------------
-Copyright (C) 1999-2025 Igor Pavlov.
+Copyright (C) 1999-2026 Igor Pavlov.
 
 The license of 7-Zip Extra is in 7-Zip-Extra-License.txt, next to this file.
 

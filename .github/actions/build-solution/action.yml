@@ -66,8 +66,8 @@ runs:
         if (-not (Test-Path "$dest/7za.dll")) {
           $tmp = "$env:RUNNER_TEMP/7zip-extra"
           New-Item -ItemType Directory -Force -Path $dest, $tmp | Out-Null
-          $package = "$tmp/7z2501-extra.7z"
-          Invoke-WebRequest -Uri "https://www.7-zip.org/a/7z2501-extra.7z" -OutFile $package
+          $package = "$tmp/7z2606-extra.7z"
+          Invoke-WebRequest -Uri "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z" -OutFile $package
           & "C:\Program Files\7-Zip\7z.exe" x $package "-o$tmp/x" -y | Out-Null
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$tmp/x/$inner")) { Write-Error "Could not extract $inner"; exit 1 }
           Copy-Item "$tmp/x/$inner" "$dest/7za.dll"
