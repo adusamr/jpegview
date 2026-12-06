@@ -1,6 +1,6 @@
 JPEGView Changelog
 ******************
-[Unreleased] TBD
+[26.12.1] 2026-12-06
 Changes:
 - readme.html (also the Russian and Ukrainian ones): a new FAQ entry tells that PreciseDisplayColors=true (the
   default) makes the image adjustments, free rotation, perspective correction and changing the image size
