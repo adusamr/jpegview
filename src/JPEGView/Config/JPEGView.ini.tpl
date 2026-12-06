@@ -339,19 +339,23 @@ ImageColorProfile=true
 DisplayColorProfile=true
 
 ; true (default): Improves color accuracy by taking a special code path that avoids 8-bit int rounding errors.
-; To achieve it, image adjustment features are unavailable with this option: contrast, brightness (gamma), saturation,
-; color balance, auto correction, local density correction, landscape mode and unsharp mask (sharpen is available).
+; To achieve it, the following image adjustment features are unavailable with this option: contrast, brightness (gamma),
+; saturation, color balance, auto correction, local density correction, landscape mode, unsharp mask (sharpen is available),
+; free rotation, perspective correction and image size editing (not zoom).
 ; If your display profile is matrix based, this is fast (if you are unsure about your profile type, usually it's matrix based).
 ; If your display profile is LUT based, you may notice this is slow, especially when navigating through many images by holding a key with the next shortcut.
 ; This is because JPEGView with this option calculates the float color conversion without optimization (i.e. approximation) to achieve the best accuracy for LUT based profiles.
 ; For matrix based profiles, it's fast while achieving almost identical results to the float color conversion without optimization.
-; false: Disables this feature. All image adjustment features become available.
+; false: Disables this feature. All image adjustment features, free rotation, perspective correction and changing the image size become available.
 PreciseDisplayColors=true
 
 ; Only used with PreciseDisplayColors=true. CMYK images (JPEG, TIFF, PSD), Lab images (PSD) and images whose embedded profile is LUT based
-; are converted when loaded, and a precise copy of their pixels is kept for the conversion to the display.
-; true (default): The precise copy is 32-bit float linear Rec.2020. Colors outside of Rec.2020 are kept instead of clipped. It takes 12 bytes per pixel.
-; false: The precise copy is 16-bit Rec.2020 with the sRGB tone curve. It takes 6 bytes per pixel.
+; are converted when loaded, and kept for later repainting (e.g. changing the zoom). This option changes the data type of this converted image.
+; true (default): Converts them to 32-bit float. This is the most precise option.
+; false: Converts them to 16-bit int Rec. 2020. Setting this false reduces RAM usage for the above types of images by 6 bytes per pixel
+; (e.g. 300 MB for a 50MP image). There are slight drawbacks:
+; 1. 16-bit int rounding errors. This does not change the output so much that humans can notice.
+; 2. Colors outside of Rec. 2020 will be clipped. Your display most likely can't show colors outside of Rec. 2020 so this is not an issue.
 LinearFloatWorkingSpace=true
 
 ; -----------------------------------------------
